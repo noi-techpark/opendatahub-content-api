@@ -50,9 +50,21 @@ namespace DataModel
         public double? CheapestOffer_fb { get; set; }
         public double? CheapestOffer_ai { get; set; }
 
+        //Cheapest offers with free cancellation per Service (null = cancel policies not requested/available)
+        public double? CheapestOfferFreeCancellation_ws { get; set; }
+        public double? CheapestOfferFreeCancellation_bb { get; set; }
+        public double? CheapestOfferFreeCancellation_hb { get; set; }
+        public double? CheapestOfferFreeCancellation_fb { get; set; }
+        public double? CheapestOfferFreeCancellation_ai { get; set; }
+
+        //All requested rooms can be booked with free cancellation (null = cancel policies not requested/available)
+        public bool? AllRoomsFreeCancellation { get; set; }
+
         public virtual ICollection<RoomDetails> RoomDetails { get; set; } = new List<RoomDetails>();
 
         public virtual ICollection<CheapestRoomCombination> CheapestOfferDetail { get; set; }
+
+        public virtual ICollection<CheapestRoomCombination>? CheapestOfferFreeCancellationDetail { get; set; }
     }
 
     public class RoomDetails
@@ -142,6 +154,7 @@ namespace DataModel
     {
         public string RoomId { get; set; }
         public int RoomSeq { get; set; }
+        public string? OfferId { get; set; }
         public double Price { get; set; }
 
         public int? RoomFree { get; set; }
