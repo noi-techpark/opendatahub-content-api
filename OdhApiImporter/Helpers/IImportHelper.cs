@@ -52,14 +52,6 @@ namespace OdhApiImporter.Helpers
             IDictionary<string, bool>? additionalpushinfo = null
         );
 
-        Task<IDictionary<string, NotifierResponse>?> CheckIfObjectChangedAndPush(
-            PGCRUDResult myupdateresult,
-            string id,
-            string datatype,
-            string pushorigin,
-            IDictionary<string, bool>? additionalpushinfo = null
-        );
-
         //Task<T> LoadDataFromDB<T>(string id, bool reduced);
 
         //Task<UpdateDetail> ImportData(ImportObject importobject, CancellationToken cancellationToken);
@@ -195,7 +187,7 @@ namespace OdhApiImporter.Helpers
         //    where T : IActivateable, IIdentifiable, IImportDateassigneable, IMetaData, ISource, IPublishedOn, new()
         //{
         //    UpdateDetail deletedisableresult = default(UpdateDetail);
-        //    PGCRUDResult result = default(PGCRUDResult);
+        //    UpdateDetail result = default(UpdateDetail);
 
         //    if (delete)
         //    {
@@ -207,7 +199,7 @@ namespace OdhApiImporter.Helpers
         //            new CRUDConstraints()
         //            );
 
-        //        if (result.errorreason != "Data Not Found")
+        //        if (result.exception != "Data Not Found")
         //        {
         //            deletedisableresult = new UpdateDetail()
         //            {
@@ -218,7 +210,7 @@ namespace OdhApiImporter.Helpers
         //                objectchanged = result.objectchanged,
         //                objectimagechanged = result.objectimagechanged,
         //                comparedobjects =
-        //                result.compareobject != null && result.compareobject.Value ? 1 : 0,
+        //                result.comparedobjects,
         //                pushchannels = result.pushchannels,
         //                changes = result.changes,
         //            };
@@ -268,7 +260,7 @@ namespace OdhApiImporter.Helpers
         //                    objectchanged = result.objectchanged,
         //                    objectimagechanged = result.objectimagechanged,
         //                    comparedobjects =
-        //                            result.compareobject != null && result.compareobject.Value ? 1 : 0,
+        //                            result.comparedobjects,
         //                    pushchannels = result.pushchannels,
         //                    changes = result.changes,
         //                };
@@ -400,53 +392,6 @@ namespace OdhApiImporter.Helpers
 
             return pushresults;
         }
-
-        public async Task<IDictionary<string, NotifierResponse>?> CheckIfObjectChangedAndPush(            
-            PGCRUDResult myupdateresult,
-            string id,
-            string datatype,
-            string pushorigin,
-            IDictionary<string, bool>? additionalpushinfo = null           
-        )
-        {
-            IDictionary<string, NotifierResponse>? pushresults = default(IDictionary<
-                string,
-                NotifierResponse
-            >);
-
-            //Check if data has changed and Push To all channels
-            if (
-                myupdateresult.objectchanged != null
-                && myupdateresult.objectchanged > 0
-                && myupdateresult.pushchannels != null
-                && myupdateresult.pushchannels.Count > 0
-            )
-            {
-                if (additionalpushinfo == null)
-                    additionalpushinfo = new Dictionary<string, bool>();
-
-                //Check if image has changed and add it to the dictionary
-                if (
-                    myupdateresult.objectimagechanged != null
-                    && myupdateresult.objectimagechanged.Value > 0
-                )
-                    additionalpushinfo.TryAdd("imageschanged", true);
-                else
-                    additionalpushinfo.TryAdd("imageschanged", false);
-
-                pushresults = await OdhPushnotifier.PushToPublishedOnServices(
-                    id,
-                    datatype.ToLower(),
-                    pushorigin,
-                    additionalpushinfo,
-                    false,
-                    "api",
-                    myupdateresult.pushchannels.ToList()
-                );
-            }
-
-            return pushresults;
-        }
     }
 
     public class ImportUtils
@@ -473,14 +418,10 @@ namespace OdhApiImporter.Helpers
             }
         }
 
-        public static async Task<JArray> LoadFromJsonAndDeSerialize(string filename, string path)
+        public static Task<JArray> LoadFromJsonAndDeSerialize(string filename, string path)
         {
-            using (StreamReader r = new StreamReader(Path.Combine(path, filename + ".json")))
-            {
-                string json = await r.ReadToEndAsync();
-
-                return JArray.Parse(json) ?? new JArray();
-            }
+            //Cached, reloaded only when the file changes
+            return Task.FromResult(ImportFileCache.GetJson(Path.Combine(path, filename + ".json")));
         }
 
         public static async Task<IDictionary<string, JArray>> LoadJsonFiles(
@@ -506,64 +447,13 @@ namespace OdhApiImporter.Helpers
 
             foreach (var filename in filenames)
             {
-                myxmlfiles.Add(filename, XDocument.Load(directory + filename + ".xml"));
+                myxmlfiles.Add(filename, ImportFileCache.GetXml(directory + filename + ".xml"));
             }
 
             return myxmlfiles;
         }
 
         //Only here for compatibility
-
-        public static async Task<IDictionary<
-            string,
-            NotifierResponse
-        >?> CheckIfObjectChangedAndPush(
-            IOdhPushNotifier OdhPushnotifier,
-            PGCRUDResult myupdateresult,
-            string id,
-            string datatype,
-            IDictionary<string, bool>? additionalpushinfo = null,
-            string pushorigin = ""
-        )
-        {
-            IDictionary<string, NotifierResponse>? pushresults = default(IDictionary<
-                string,
-                NotifierResponse
-            >);
-
-            //Check if data has changed and Push To all channels
-            if (
-                myupdateresult.objectchanged != null
-                && myupdateresult.objectchanged > 0
-                && myupdateresult.pushchannels != null
-                && myupdateresult.pushchannels.Count > 0
-            )
-            {
-                if (additionalpushinfo == null)
-                    additionalpushinfo = new Dictionary<string, bool>();
-
-                //Check if image has changed and add it to the dictionary
-                if (
-                    myupdateresult.objectimagechanged != null
-                    && myupdateresult.objectimagechanged.Value > 0
-                )
-                    additionalpushinfo.TryAdd("imageschanged", true);
-                else
-                    additionalpushinfo.TryAdd("imageschanged", false);
-
-                pushresults = await OdhPushnotifier.PushToPublishedOnServices(
-                    id,
-                    datatype.ToLower(),
-                    pushorigin,
-                    additionalpushinfo,
-                    false,
-                    "api",
-                    myupdateresult.pushchannels.ToList()
-                );
-            }
-
-            return pushresults;
-        }
 
         public static async Task<IDictionary<
             string,

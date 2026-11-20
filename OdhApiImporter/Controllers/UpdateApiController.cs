@@ -12,7 +12,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
 using OdhApiImporter.Helpers;
-using OdhApiImporter.Helpers.DSS;
 using OdhApiImporter.Helpers.HGV;
 using OdhApiImporter.Helpers.LOOPTEC;
 using OdhApiImporter.Helpers.LTSAPI;
@@ -63,7 +62,7 @@ namespace OdhApiImporter.Controllers
             CancellationToken cancellationToken = default
         )
         {
-            UpdateDetailFailureQueue updatedetail = default(UpdateDetailFailureQueue);
+            IDictionary<string, ICollection<NotifierResponse>>? pushed = null;
             string operation = "Update Failurequeue";
             string updatetype = "multiple";
             string source = "api";
@@ -76,13 +75,9 @@ namespace OdhApiImporter.Controllers
                     elementstoprocess
                 );
 
-                updatedetail = new UpdateDetailFailureQueue()
-                {
-                    pushchannels = resulttuple.Keys,
-                    pushed = resulttuple,
-                };
+                pushed = resulttuple;
 
-                var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
+                var updateResult = GenericResultsHelper.GetUpdateResult(
                     "",
                     source,
                     GetEditIdentifier(),
@@ -90,15 +85,17 @@ namespace OdhApiImporter.Controllers
                     updatetype,
                     "Elaborate Failurequeue succeeded",
                     otherinfo,
-                    updatedetail,
-                    true
+                    null,
+                    null,
+                    true,
+                    pushed: pushed
                 );
 
                 return Ok(updateResult);
             }
             catch (Exception ex)
             {
-                var errorResult = GenericResultsHelper.GetErrorUpdateResult(
+                var errorResult = GenericResultsHelper.GetUpdateResult(
                     "",
                     source,
                     GetEditIdentifier(),
@@ -106,12 +103,47 @@ namespace OdhApiImporter.Controllers
                     updatetype,
                     "Elaborate Failurequeue failed",
                     otherinfo,
-                    updatedetail,
+                    null,
                     ex,
-                    true
+                    true,
+                    pushed: pushed
                 );
 
                 return BadRequest(errorResult);
+            }
+        }
+
+        #endregion
+
+        #region REPROCESS IMPORT FAILURE QUEUE
+
+        /// <summary>
+        /// Retries the failed single imports stored in importfailures (normally done by the ImportFailureRetryService on schedule)
+        /// </summary>
+        [Authorize(Roles = "DataPush")]
+        [HttpGet, Route("ImportFailureQueue/Retry")]
+        public async Task<IActionResult> ElaborateImportFailureQueue(
+            int elementstoprocess = 100,
+            int maxretries = 5,
+            CancellationToken cancellationToken = default
+        )
+        {
+            try
+            {
+                var results = await ImportFailureQueue.RetryOpenFailures(
+                    settings,
+                    QueryFactory,
+                    OdhPushnotifier,
+                    elementstoprocess,
+                    maxretries,
+                    cancellationToken
+                );
+
+                return Ok(results);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(ex.Message);
             }
         }
 
@@ -134,7 +166,7 @@ namespace OdhApiImporter.Controllers
             [FromBody] List<string> idlist
         )
         {
-            UpdateDetailFailureQueue updatedetail = default(UpdateDetailFailureQueue);
+            IDictionary<string, ICollection<NotifierResponse>>? pushed = null;
             string operation = "Update Custom";
             string updatetype = "multiple";
             string source = "api";
@@ -149,13 +181,9 @@ namespace OdhApiImporter.Controllers
                     null
                 );
 
-                updatedetail = new UpdateDetailFailureQueue()
-                {
-                    pushchannels = resulttuple.Keys,
-                    pushed = resulttuple,
-                };
+                pushed = resulttuple;
 
-                var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
+                var updateResult = GenericResultsHelper.GetUpdateResult(
                     "",
                     source,
                     GetEditIdentifier(),
@@ -163,15 +191,17 @@ namespace OdhApiImporter.Controllers
                     updatetype,
                     "Custom Update succeeded",
                     otherinfo,
-                    updatedetail,
-                    true
+                    null,
+                    null,
+                    true,
+                    pushed: pushed
                 );
 
                 return Ok(updateResult);
             }
             catch (Exception ex)
             {
-                var errorResult = GenericResultsHelper.GetErrorUpdateResult(
+                var errorResult = GenericResultsHelper.GetUpdateResult(
                     "",
                     source,
                     GetEditIdentifier(),
@@ -179,9 +209,10 @@ namespace OdhApiImporter.Controllers
                     updatetype,
                     "Custom Update failed",
                     otherinfo,
-                    updatedetail,
+                    null,
                     ex,
-                    true
+                    true,
+                    pushed: pushed
                 );
 
                 return BadRequest(errorResult);
@@ -569,20 +600,7 @@ namespace OdhApiImporter.Controllers
                         );
                     }
 
-                    updatedetail = new UpdateDetail()
-                    {
-                        created = result.created,
-                        updated = result.updated,
-                        deleted = result.deleted,
-                        error = result.error,
-                        comparedobjects =
-                            result.compareobject != null && result.compareobject.Value ? 1 : 0,
-                        objectchanged = result.objectchanged,
-                        objectimagechanged = result.objectimagechanged,
-                        pushchannels = result.pushchannels,
-                        changes = result.changes,
-                        pushed = result.pushed,
-                    };
+                    updatedetail = result;
                 }
 
                 var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
@@ -871,152 +889,6 @@ namespace OdhApiImporter.Controllers
 
         #endregion
 
-        #region DSS DATA SYNC
-
-        [Authorize(Roles = "DataPush")]
-        [HttpGet, Route("DSS/{dssentity}/Update")]
-        public async Task<IActionResult> UpdateAllDSSData(
-            string dssentity,
-            CancellationToken cancellationToken = default
-        )
-        {
-            UpdateDetail updatedetail = default(UpdateDetail);
-            string operation = "Update DSS " + dssentity;
-            string updatetype = GetUpdateType(null);
-            string source = "dss";
-            string otherinfo = "actual";
-
-            try
-            {
-                switch (dssentity.ToLower())
-                {
-                    case "webcam":
-
-                        DSSWebcamImportHelper dsswebcamimporthelper = new DSSWebcamImportHelper(
-                            settings,
-                            QueryFactory,
-                            "webcams",
-                            UrlGeneratorStatic("DSS/Webcam"),
-                            OdhPushnotifier
-                        );
-
-                        updatedetail = await dsswebcamimporthelper.SaveDataToODH(
-                            null,
-                            null,
-                            cancellationToken
-                        );
-                        break;
-
-                    default:
-                        DSSImportHelper dssimporthelper = new DSSImportHelper(
-                            settings,
-                            QueryFactory,
-                            "smgpois",
-                            UrlGeneratorStatic("DSS/" + dssentity),
-                            OdhPushnotifier
-                        );
-                        dssimporthelper.entitytype = dssentity.ToLower();
-
-                        updatedetail = await dssimporthelper.SaveDataToODH(
-                            null,
-                            null,
-                            cancellationToken
-                        );
-                        break;
-                }
-
-                var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "DSS " + dssentity + " update succeeded",
-                    otherinfo,
-                    updatedetail,
-                    true
-                );
-
-                return Ok(updateResult);
-            }
-            catch (Exception ex)
-            {
-                var errorResult = GenericResultsHelper.GetErrorUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "DSS " + dssentity + " update failed",
-                    "",
-                    updatedetail,
-                    ex,
-                    true
-                );
-
-                return BadRequest(errorResult);
-            }
-        }
-
-        [Authorize(Roles = "DataPush")]
-        [HttpGet, Route("DSS/SkiArea/Update")]
-        public async Task<IActionResult> UpdateDSSSkiAreas(
-            CancellationToken cancellationToken = default
-        )
-        {
-            UpdateDetail updatedetail = default(UpdateDetail);
-            string operation = "Update DSS skiarea";
-            string updatetype = GetUpdateType(null);
-            string source = "dss";
-            string otherinfo = "actual";
-
-            try
-            {
-                DSSSkiAreaImportHelper dssimporthelper = new DSSSkiAreaImportHelper(
-                    settings,
-                    QueryFactory,
-                    "skiareas",
-                    UrlGeneratorStatic("DSS/SkiArea"),
-                    OdhPushnotifier
-                );
-
-                updatedetail = await dssimporthelper.SaveDataToODH(null, null, cancellationToken);
-
-                var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "DSS skiarea update succeeded",
-                    otherinfo,
-                    updatedetail,
-                    true
-                );
-
-                return Ok(updateResult);
-            }
-            catch (Exception ex)
-            {
-                var errorResult = GenericResultsHelper.GetErrorUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "DSS skiarea update failed",
-                    "",
-                    updatedetail,
-                    ex,
-                    true
-                );
-
-                return BadRequest(errorResult);
-            }
-        }
-
-        #endregion
-
         #region EJOBS DATA SYNC
 
         [Authorize(Roles = "DataPush")]
@@ -1069,195 +941,6 @@ namespace OdhApiImporter.Controllers
                     operation,
                     updatetype,
                     "Import Looptec Ejobs failed",
-                    otherinfo,
-                    updatedetail,
-                    ex,
-                    true
-                );
-                return BadRequest(updateResult);
-            }
-        }
-
-        #endregion
-
-        #region PANOMAX DATA SYNC
-
-        [Authorize(Roles = "DataPush")]
-        [HttpGet, Route("PANOMAX/Webcam/Update")]
-        public async Task<IActionResult> UpdateAllPanomaxWebcams(
-            CancellationToken cancellationToken = default
-        )
-        {
-            UpdateDetail updatedetail = default(UpdateDetail);
-            string operation = "Import PANOMAX Webcam";
-            string updatetype = GetUpdateType(null);
-            string source = "panomax";
-            string otherinfo = "";
-
-            try
-            {
-                PanomaxImportHelper panomaximporthelper = new PanomaxImportHelper(
-                    settings,
-                    QueryFactory,
-                    "webcams",
-                    UrlGeneratorStatic("PANOMAX/Webcam"),
-                    OdhPushnotifier
-                );
-
-                updatedetail = await panomaximporthelper.SaveDataToODH(
-                    null,
-                    null,
-                    cancellationToken
-                );
-                var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "Import PANOMAX Webcam succeeded",
-                    otherinfo,
-                    updatedetail,
-                    true
-                );
-
-                return Ok(updateResult);
-            }
-            catch (Exception ex)
-            {
-                var updateResult = GenericResultsHelper.GetErrorUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "Import PANOMAX Webcam failed",
-                    otherinfo,
-                    updatedetail,
-                    ex,
-                    true
-                );
-                return BadRequest(updateResult);
-            }
-        }
-
-        #endregion
-
-        #region PANOCLOUD DATA SYNC
-
-        [Authorize(Roles = "DataPush")]
-        [HttpGet, Route("PANOCLOUD/Webcam/Update")]
-        public async Task<IActionResult> UpdateAllPanocloudWebcams(
-            CancellationToken cancellationToken = default
-        )
-        {
-            UpdateDetail updatedetail = default(UpdateDetail);
-            string operation = "Import PANOCLOUD Webcam";
-            string updatetype = GetUpdateType(null);
-            string source = "panocloud";
-            string otherinfo = "";
-
-            try
-            {
-                PanocloudImportHelper panocloudimporthelper = new PanocloudImportHelper(
-                    settings,
-                    QueryFactory,
-                    "webcams",
-                    UrlGeneratorStatic("PANOCLOUD/Webcam"),
-                    OdhPushnotifier
-                );
-
-                updatedetail = await panocloudimporthelper.SaveDataToODH(
-                    null,
-                    null,
-                    cancellationToken
-                );
-                var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "Import PANOCLOUD Webcam succeeded",
-                    otherinfo,
-                    updatedetail,
-                    true
-                );
-
-                return Ok(updateResult);
-            }
-            catch (Exception ex)
-            {
-                var updateResult = GenericResultsHelper.GetErrorUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "Import PANOCLOUD Webcam failed",
-                    otherinfo,
-                    updatedetail,
-                    ex,
-                    true
-                );
-                return BadRequest(updateResult);
-            }
-        }
-
-        #endregion
-
-        #region FERATEL DATA SYNC
-
-        [Authorize(Roles = "DataPush")]
-        [HttpGet, Route("FERATEL/Webcam/Update")]
-        public async Task<IActionResult> UpdateAllFeratelWebcams(
-            CancellationToken cancellationToken = default
-        )
-        {
-            UpdateDetail updatedetail = default(UpdateDetail);
-            string operation = "Import FERATEL Wecam";
-            string updatetype = GetUpdateType(null);
-            string source = "feratel";
-            string otherinfo = "";
-
-            try
-            {
-                FeratelWebcamImportHelper feratelwebcamimporthelper = new FeratelWebcamImportHelper(
-                    settings,
-                    QueryFactory,
-                    "webcams",
-                    UrlGeneratorStatic("FERATEL/Wecam"),
-                    OdhPushnotifier
-                );
-
-                updatedetail = await feratelwebcamimporthelper.SaveDataToODH(
-                    null,
-                    null,
-                    cancellationToken
-                );
-                var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "Import FERATEL Wecam succeeded",
-                    otherinfo,
-                    updatedetail,
-                    true
-                );
-
-                return Ok(updateResult);
-            }
-            catch (Exception ex)
-            {
-                var updateResult = GenericResultsHelper.GetErrorUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "Import FERATEL Wecam failed",
                     otherinfo,
                     updatedetail,
                     ex,
@@ -2433,10 +2116,11 @@ namespace OdhApiImporter.Controllers
             string source = "api";
             string otherinfo = datatype.ToLower();
 
+            string idtopass = id;
+            string datatypecalculated = datatype;
+
             try
             {
-                string idtopass = id;
-                string datatypecalculated = datatype;
 
                 if (datatype.ToLower() == "odhactivitypoi")
                 {
@@ -2490,6 +2174,16 @@ namespace OdhApiImporter.Controllers
                 );
                 updatedetail = resulttuple.Item2;
 
+                await ImportFailureQueue.WriteOrResolveFailure(
+                    QueryFactory,
+                    "lts",
+                    datatypecalculated,
+                    idtopass,
+                    updatedetail,
+                    GetEditIdentifier(),
+                    UrlGeneratorStatic("LTS/" + datatypecalculated)
+                );
+
                 var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
                     resulttuple.Item1,
                     source,
@@ -2506,6 +2200,17 @@ namespace OdhApiImporter.Controllers
             }
             catch (Exception ex)
             {
+                //Store for reprocessing (only if the LTS datatype could be resolved)
+                await ImportFailureQueue.WriteFailure(
+                    QueryFactory,
+                    "lts",
+                    datatypecalculated,
+                    idtopass,
+                    ex.Message,
+                    GetEditIdentifier(),
+                    UrlGeneratorStatic("LTS/" + datatypecalculated)
+                );
+
                 var errorResult = GenericResultsHelper.GetErrorUpdateResult(
                     id,
                     source,
@@ -2566,6 +2271,16 @@ namespace OdhApiImporter.Controllers
                 );
                 updatedetail = resulttuple.Item2;
 
+                await ImportFailureQueue.WriteOrResolveFailure(
+                    QueryFactory,
+                    "lts",
+                    datatype,
+                    id,
+                    updatedetail,
+                    GetEditIdentifier(),
+                    UrlGeneratorStatic("LTS/" + datatype)
+                );
+
                 var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
                     resulttuple.Item1,
                     source,
@@ -2582,6 +2297,17 @@ namespace OdhApiImporter.Controllers
             }
             catch (Exception ex)
             {
+                //Store for reprocessing
+                await ImportFailureQueue.WriteFailure(
+                    QueryFactory,
+                    "lts",
+                    datatype,
+                    id,
+                    ex.Message,
+                    GetEditIdentifier(),
+                    UrlGeneratorStatic("LTS/" + datatype)
+                );
+
                 var errorResult = GenericResultsHelper.GetErrorUpdateResult(
                     id,
                     source,
@@ -2866,192 +2592,6 @@ namespace OdhApiImporter.Controllers
 
 
         #endregion
-
-        #region MOMENTUS DATA SYNC (Event)
-
-        [Authorize(Roles = "DataPush,MomentusSync")]
-        [HttpGet, Route("MOMENTUS/Event/Update")]
-        public async Task<IActionResult> UpdateEventsFromMomentus(
-            string? updatetodate = null,
-            CancellationToken cancellationToken = default
-        )
-        {
-            UpdateDetail updatedetail = default(UpdateDetail);
-            string operation = "Update MOMENTUS";
-            string updatetype = GetUpdateType(null);
-            string source = "momentus";
-            string otherinfo = "event";
-
-            try
-            {
-                MomentusEventsImportHelper eventimporthelper = new MomentusEventsImportHelper(
-                    settings,
-                    QueryFactory,
-                    "events",
-                    UrlGeneratorStatic("MOMENTUS/Event"),
-                    OdhPushnotifier
-                );
-
-                updatedetail = await eventimporthelper.SaveDataToODH(null, null, cancellationToken);
-                var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "MOMENTUS Events update succeeded",
-                    otherinfo,
-                    updatedetail,
-                    true
-                );
-
-                return Ok(updateResult);
-            }
-            catch (Exception ex)
-            {
-                var updateResult = GenericResultsHelper.GetErrorUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "MOMENTUS Events update failed",
-                    otherinfo,
-                    updatedetail,
-                    ex,
-                    true
-                );
-                return BadRequest(updateResult);
-            }
-        }
-
-        [Authorize(Roles = "DataPush,MomentusSync")]
-        [HttpPost, Route("MOMENTUS/Event/Update/{*id}")]
-        public async Task<IActionResult> UpdateSingleEventFromMomentusPOST(
-            string id,
-            CancellationToken cancellationToken = default
-        )
-        {
-            return await UpdateSingleEventFromMomentus(id, cancellationToken);
-        }
-
-        [Authorize(Roles = "DataPush,MomentusSync")]
-        [HttpGet, Route("MOMENTUS/Event/Update/{*id}")]
-        public async Task<IActionResult> UpdateSingleEventFromMomentus(
-            string id,
-            CancellationToken cancellationToken = default
-        )
-        {
-            UpdateDetail updatedetail = default(UpdateDetail);
-            string operation = "Update MOMENTUS";
-            string updatetype = "single";
-            string source = "momentus";
-            string otherinfo = "event";
-
-            try
-            {
-                //fix if Open Data Hub ID is used
-                if (id.Contains("urn:event:momentus:"))
-                    id = id.Replace("urn:event:momentus:", "");
-
-                MomentusEventsImportHelper eventimporthelper = new MomentusEventsImportHelper(
-                    settings,
-                    QueryFactory,
-                    "events",
-                    UrlGeneratorStatic("MOMENTUS/Event"),
-                    OdhPushnotifier
-                );
-
-                updatedetail = await eventimporthelper.SaveDataToODH(null, new List<string>() { id }, cancellationToken);
-                var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
-                    id,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "MOMENTUS Events update succeeded",
-                    otherinfo,
-                    updatedetail,
-                    true
-                );
-
-                return Ok(updateResult);
-            }
-            catch (Exception ex)
-            {
-                var updateResult = GenericResultsHelper.GetErrorUpdateResult(
-                    id,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "MOMENTUS Events update failed",
-                    otherinfo,
-                    updatedetail,
-                    ex,
-                    true
-                );
-                return BadRequest(updateResult);
-            }
-        }
-
-        [Authorize(Roles = "DataPush,MomentusSync")]
-        [HttpGet, Route("MOMENTUS/Venue/Update")]
-        public async Task<IActionResult> UpdateVenuesFromMomentus(
-            CancellationToken cancellationToken = default
-        )
-        {
-            UpdateDetail updatedetail = default(UpdateDetail);
-            string operation = "Update MOMENTUS";
-            string updatetype = GetUpdateType(null);
-            string source = "momentus";
-            string otherinfo = "venue";
-
-            try
-            {
-                MomentusVenuesImportHelper venueimporthelper = new MomentusVenuesImportHelper(
-                    settings,
-                    QueryFactory,
-                    "venues",
-                    UrlGeneratorStatic("MOMENTUS/Venue"),
-                    OdhPushnotifier
-                );
-
-                updatedetail = await venueimporthelper.SaveDataToODH(null, null, cancellationToken);
-                var updateResult = GenericResultsHelper.GetSuccessUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "MOMENTUS Venues update succeeded",
-                    otherinfo,
-                    updatedetail,
-                    true
-                );
-
-                return Ok(updateResult);
-            }
-            catch (Exception ex)
-            {
-                var updateResult = GenericResultsHelper.GetErrorUpdateResult(
-                    null,
-                    source,
-                    GetEditIdentifier(),
-                    operation,
-                    updatetype,
-                    "MOMENTUS Venues update failed",
-                    otherinfo,
-                    updatedetail,
-                    ex,
-                    true
-                );
-                return BadRequest(updateResult);
-            }
-        }
-
-        #endregion
-
 
         #region OUTDOORACTIVE DATA SYNC
 
