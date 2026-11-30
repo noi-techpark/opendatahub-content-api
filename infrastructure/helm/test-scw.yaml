@@ -1,0 +1,27 @@
+# Overlay for the dev-scw PoC instance, applied from a developer machine on top of
+# test.yaml. Secrets are passed with --set from a local .env, never from this file.
+image:
+  pullPolicy: Always
+imagePullSecrets: []
+ingress:
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 50m
+    nginx.ingress.kubernetes.io/auth-url: "http://odh-iam.core.svc.cluster.local:4010/v1/forward-auth/content"
+    nginx.ingress.kubernetes.io/auth-response-headers: "Authorization"
+    nginx.ingress.kubernetes.io/auth-proxy-set-headers: "core/odh-iam-auth-headers"
+    # The service JWT with content permissions exceeds nginx's 4k default for the auth subrequest.
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
+  hosts:
+    - host: content.api.scw.opendatahub.testingmachine.eu
+      paths:
+        - path: "/"
+          pathType: Prefix
+    - host: tourism.api.scw.opendatahub.testingmachine.eu
+      paths:
+        - path: "/"
+          pathType: Prefix
+env:
+  ASPNETCORE_OauthServerConfig__Issuer: "https://account.scw.opendatahub.testingmachine.eu"
+  ASPNETCORE_OauthServerConfig__MetadataAddress: "http://odh-iam.core.svc.cluster.local:4010/.well-known/openid-configuration"
+  ASPNETCORE_OauthServerConfig__Authority: "https://auth.scw.opendatahub.testingmachine.eu/auth/realms/noi/"
+  ASPNETCORE_S3ImageresizerConfig__Url: "https://cdn.opendatahub.testingmachine.eu/api/Image/GetImage?imageurl="

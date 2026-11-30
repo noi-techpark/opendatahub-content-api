@@ -317,18 +317,29 @@ namespace OdhApiCore
                 })
                 .AddJwtBearer(jwtBearerOptions =>
                 {
-                    jwtBearerOptions.Authority = Configuration
+                    var issuer = Configuration
+                        .GetSection("OauthServerConfig")
+                        .GetValue<string>("Issuer");
+                    var authority = Configuration
                         .GetSection("OauthServerConfig")
                         .GetValue<string>("Authority");
+                    jwtBearerOptions.Authority = string.IsNullOrEmpty(issuer) ? authority : issuer;
+                    // Discovery fetched in-cluster while the issuer stays the public URL.
+                    var metadataAddress = Configuration
+                        .GetSection("OauthServerConfig")
+                        .GetValue<string>("MetadataAddress");
+                    if (!string.IsNullOrEmpty(metadataAddress))
+                    {
+                        jwtBearerOptions.MetadataAddress = metadataAddress;
+                        jwtBearerOptions.RequireHttpsMetadata = false;
+                    }
                     //jwtBearerOptions.Audience = "account";
                     jwtBearerOptions.TokenValidationParameters = new TokenValidationParameters
                     {
                         NameClaimType = "preferred_username",
                         ValidateAudience = false,
                         ValidateLifetime = true,
-                        ValidIssuer = Configuration
-                            .GetSection("OauthServerConfig")
-                            .GetValue<string>("Authority"),
+                        ValidIssuer = string.IsNullOrEmpty(issuer) ? authority : issuer.TrimEnd('/'),
                         ValidateIssuer = true,
                         //RoleClaimTypeRetriever
                         //RoleClaimType = "resource_access.odh-api-core.roles"  //TO TEST
