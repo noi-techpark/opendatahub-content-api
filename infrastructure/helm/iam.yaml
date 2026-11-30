@@ -1,0 +1,20 @@
+# Apply after test.yaml to enable Open Data Hub IAM forward authentication and JWTs.
+# Needs the ConfigMap core/odh-iam-auth-headers with X-Service-Key equal to
+# IAM_SERVICE_KEY_CONTENT in IAM (created outside this chart, by the deploy workflow of
+# opendatahub-iam); without it the hook cannot authenticate.
+# Issuer must exactly equal IAM_PUBLIC_URL of the IAM instance behind odh-iam.core.svc in this
+# cluster, without a trailing slash: the one of opendatahub-iam's deploy/chart/test.yaml.
+# Switch the hook annotations and the environment in the same deploy: the hook alone sends IAM
+# tokens to Keycloak validation; the environment alone rejects Keycloak tokens.
+ingress:
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 50m
+    nginx.ingress.kubernetes.io/auth-url: "http://odh-iam.core.svc.cluster.local:4010/v1/forward-auth/content"
+    nginx.ingress.kubernetes.io/auth-response-headers: "Authorization"
+    nginx.ingress.kubernetes.io/auth-proxy-set-headers: "core/odh-iam-auth-headers"
+    # The service JWT with content permissions exceeds nginx's 4k default for the auth subrequest.
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
+
+env:
+  ASPNETCORE_OauthServerConfig__Issuer: "https://account.opendatahub.testingmachine.eu"
+  ASPNETCORE_OauthServerConfig__MetadataAddress: "http://odh-iam.core.svc.cluster.local:4010/.well-known/openid-configuration"
