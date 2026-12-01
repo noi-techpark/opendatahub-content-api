@@ -6,7 +6,7 @@ SPDX-License-Identifier: CC0-1.0
 
 # AccommodationAvailable: Free Cancellation fields
 
-Working notes for branch `feat/availabilityextensions` (status 2026-11-20). Resume from **Next steps**.
+Working notes for branch `feat/availabilityextensions` (status 2026-12-01). Resume from **Next steps**.
 
 ## 1. Request
 
@@ -33,16 +33,22 @@ Our first answer: feasible, 4–16 h. We proposed `CheapestOfferFreeCancellation
 
 Commit `66086554` ("adding new fields and logic"). Main was merged in afterwards (`5abfdfd1`). The branch builds on .NET 10, and unit tests pass (61, of which 14 are new in `OdhApiCoreTests/Availability/MssResponseParserTests.cs`).
 
-- `DataModel/hgv/MssResponse.cs`: `CheapestOfferFreeCancellation_ws/_bb/_hb/_fb/_ai`, `AllRoomsFreeCancellation`, `CheapestOfferFreeCancellationDetail`, `CheapestOffer.OfferId`
+- `DataModel/hgv/MssResponse.cs`: `CheapestOfferFreeCancellation`, `CheapestOfferFreeCancellation_ws/_bb/_hb/_fb/_ai`, `CheapestOffer.OfferId` (`AllRoomsFreeCancellation` and `CheapestOfferFreeCancellationDetail` were removed again, see update below)
 - `MSS/Parser/ParseMssResponse.cs`:
   - `IsFreeCancellation`, `AddFreeCancellationOffers`, `SetCheapestFreeCancellationOffers`
   - also a bug fix: `Penalty.Datefrom` was parsed but never assigned
 - `MSS/GetMssData.cs`: passes `arrival` to the parser
 - Only evaluated with MSS v2 + `detail=1`. Only then does MSS deliver cancel policies and payment terms (offer_details bitmask `1343801`, see `OdhApiCore/Controllers/helper/MssHelper.cs`). Otherwise the new fields are `null`.
 
-**The implemented rule is the wrong one** and must be replaced by the requester rule (see 4.):
-- current: `Refundable == 1 && no penalties && RefundableUntil >= arrival`
-- `AllRoomsFreeCancellation` currently = "some board has a complete free-cancellation combination"
+**Update 2026-12-01 (after second requester feedback):**
+- `IsFreeCancellation(RoomDetails room)`, per room offer: `Refundable == 1 && RefundableUntil != null && (PaymentTerm.Methods & (2|32)) != 0`
+- `arrival` parameter removed again from `GetMssData`/`ParseMssResponse`
+- `CheapestOfferFreeCancellation_XY`: cheapest complete combination per board, using only free-cancellation offers (`0` = none)
+- `CheapestOfferFreeCancellation`: cheapest complete combination for all requested rooms, using only free-cancellation offers, **each room may have a different board** (every board price of an offer is a separate candidate). `> 0` means the acco can be booked with free cancellation.
+- **Removed** on requester request: `AllRoomsFreeCancellation` (redundant: same as `CheapestOfferFreeCancellation > 0`) and `CheapestOfferFreeCancellationDetail` (not used).
+- `RoomFree` is respected (via `RoomCalculationHelper`, counted per `RoomId`), the same as for `CheapestOffer_XY`.
+- Room combination fix (`Helper/RoomCalculationHelper.cs`, affects `CheapestOffer`, `CheapestOffer_XY` and the free cancellation values for 2+ rooms): the old calculation was greedy (requested room with fewest offers first, cheapest room type with free units, no backtracking). With scarce room types it returned too high prices, e.g. room1 {X 100, Y 150}, room2 {X 100, Z 300}, X free once → 400 instead of 250, or no combination at all (hotel dropped from the result) if a room type has several rates. Now exact branch and bound, bounded in CPU/memory: per requested room only the cheapest offer per room type and only the cheapest `rooms` room types are candidates, greedy result as starting upper bound, pruning with a lower bound, at most 100000 steps. Tests in `OdhApiCoreTests/Availability/RoomCalculationHelperTests.cs` (incl. 2000 random requests compared with brute force and a 10 rooms / 40 room types timing test, about 2 ms).
+- Tests: 27 availability tests pass, 74 unit tests in total.
 
 ## 3. Findings from real MSS responses
 
@@ -136,6 +142,6 @@ Effort: about 2–4 h including tests, plus a test deploy and a real request wit
 
 ## Next steps
 
-1. Send the answer/questions from 5. to the requester (bit meaning of 2/32 can be included as our understanding).
-2. Implement 4. on `feat/availabilityextensions`.
-3. Deploy to test and verify with `POST /v1/AccommodationAvailable?arrival=…&departure=…&roominfo=1-18,18&detail=1` (needs a token with `DataReader` or `AccoReader`).
+1. Answer the requester: change done, two fields removed, `RoomFree` is considered, room combination calculation fixed (see above).
+2. Deploy to test and verify with `POST /v1/AccommodationAvailable?arrival=…&departure=…&roominfo=1-18,18&detail=1` (needs a token with `DataReader` or `AccoReader`).
+3. Merge main again before the PR (the branch is behind main).

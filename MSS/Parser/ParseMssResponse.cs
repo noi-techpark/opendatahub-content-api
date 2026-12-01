@@ -22,8 +22,7 @@ namespace MSS
             List<MssRoom> myroompersons,
             string requestsource,
             string version,
-            bool withoutids,
-            DateTime? arrival = null
+            bool withoutids
         )
         {
             try
@@ -42,8 +41,7 @@ namespace MSS
                     resultid,
                     requestsource,
                     lang,
-                    version,
-                    arrival
+                    version
                 );
             }
             catch (Exception)
@@ -60,8 +58,7 @@ namespace MSS
             List<MssRoom> myroompersons,
             string requestsource,
             string version,
-            bool withoutids,
-            DateTime? arrival = null
+            bool withoutids
         )
         {
             try
@@ -100,8 +97,7 @@ namespace MSS
                     resultid,
                     requestsource,
                     lang,
-                    version,
-                    arrival
+                    version
                 );
             }
             catch (Exception)
@@ -118,8 +114,7 @@ namespace MSS
             List<MssRoom> myroompersons,
             string requestsource,
             string version,
-            bool withoutids,
-            DateTime? arrival = null
+            bool withoutids
         )
         {
             try
@@ -152,8 +147,7 @@ namespace MSS
                     resultid,
                     requestsource,
                     lang,
-                    version,
-                    arrival
+                    version
                 );
             }
             catch (Exception)
@@ -169,8 +163,7 @@ namespace MSS
             string resultid,
             string requestsource,
             string lang,
-            string version,
-            DateTime? arrival = null
+            string version
         )
         {
             try
@@ -211,7 +204,6 @@ namespace MSS
                             //Free cancellation can only be evaluated if cancel policies are delivered (MSS Version 2 with offer details)
                             bool freecancellationevaluated =
                                 version == "2"
-                                && arrival != null
                                 && mychanneloffer.Element("cancel_policies") != null;
                             Dictionary<string, List<CheapestOffer>> freecancellationofferlist =
                                 new Dictionary<string, List<CheapestOffer>>();
@@ -933,7 +925,7 @@ namespace MSS
 
                                 if (
                                     freecancellationevaluated
-                                    && IsFreeCancellation(myroom.CancelPolicy, arrival!.Value)
+                                    && IsFreeCancellation(myroom)
                                 )
                                     AddFreeCancellationOffers(freecancellationofferlist, myroom);
 
@@ -1069,16 +1061,20 @@ namespace MSS
 
         private static readonly string[] freecancellationservices = { "ws", "bb", "hb", "fb", "ai" };
 
+        //Payment methods without prepayment (payment at the accommodation): 2 = credit card only as guarantee, 32 = no credit card needed
+        private const int PaymentMethodsWithoutPrepayment = 2 | 32;
+
         /// <summary>
-        /// Free cancellation: refundable, no penalties and refundable at least until the arrival day
+        /// Free cancellation (rule used by suedtirol.info), evaluated per room offer:
+        /// CancelPolicy is refundable with a RefundableUntil date AND the PaymentTerm methods include 2 or 32
         /// </summary>
-        public static bool IsFreeCancellation(CancelPolicy? cancelpolicy, DateTime arrival)
+        public static bool IsFreeCancellation(RoomDetails room)
         {
-            return cancelpolicy != null
-                && cancelpolicy.Refundable == 1
-                && (cancelpolicy.Penalties == null || cancelpolicy.Penalties.Count == 0)
-                && cancelpolicy.RefundableUntil != null
-                && cancelpolicy.RefundableUntil.Value.Date >= arrival.Date;
+            return room.CancelPolicy != null
+                && room.CancelPolicy.Refundable == 1
+                && room.CancelPolicy.RefundableUntil != null
+                && room.PaymentTerm != null
+                && (room.PaymentTerm.Methods & PaymentMethodsWithoutPrepayment) != 0;
         }
 
         private static double? GetServicePrice(RoomDetails room, string service)
@@ -1128,30 +1124,11 @@ namespace MSS
             int rooms
         )
         {
-            myresp.CheapestOfferFreeCancellationDetail = new List<CheapestRoomCombination>();
-
             foreach (var service in freecancellationservices)
             {
-                double price = 0;
-
-                if (freecancellationofferlist.ContainsKey(service))
-                {
-                    var cheapestcombination = RoomCalculationHelper.CalculateCheapestRooms(
-                        freecancellationofferlist[service],
-                        rooms,
-                        service
-                    );
-
-                    //Combination is only valid if there is an offer for every requested room
-                    if (
-                        cheapestcombination != null
-                        && cheapestcombination.CheapestRoomCombinationDetail.Count == rooms
-                    )
-                    {
-                        price = cheapestcombination.Price;
-                        myresp.CheapestOfferFreeCancellationDetail.Add(cheapestcombination);
-                    }
-                }
+                double price = freecancellationofferlist.ContainsKey(service)
+                    ? GetCompleteCombinationPrice(freecancellationofferlist[service], rooms, service)
+                    : 0;
 
                 switch (service)
                 {
@@ -1173,7 +1150,33 @@ namespace MSS
                 }
             }
 
-            myresp.AllRoomsFreeCancellation = myresp.CheapestOfferFreeCancellationDetail.Count > 0;
+            //Cheapest free cancellation total for all requested rooms, every room can have a different Service
+            //(each Service price of an offer is a separate candidate, RoomFree is respected by RoomId)
+            myresp.CheapestOfferFreeCancellation = GetCompleteCombinationPrice(
+                freecancellationofferlist.Values.SelectMany(x => x).ToList(),
+                rooms,
+                "mixed"
+            );
+        }
+
+        //Price of the cheapest combination, 0 if there is no offer for every requested room
+        private static double GetCompleteCombinationPrice(
+            List<CheapestOffer> offers,
+            int rooms,
+            string service
+        )
+        {
+            var cheapestcombination = RoomCalculationHelper.CalculateCheapestRooms(
+                offers,
+                rooms,
+                service
+            );
+
+            return
+                cheapestcombination != null
+                && cheapestcombination.CheapestRoomCombinationDetail.Count == rooms
+                ? cheapestcombination.Price
+                : 0;
         }
 
         public static IEnumerable<MssResponseBaseSearch> ParseBaseSearchResponse(

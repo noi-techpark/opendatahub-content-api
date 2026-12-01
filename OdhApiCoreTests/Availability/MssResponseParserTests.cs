@@ -17,34 +17,47 @@ namespace OdhApiCoreTests.Availability
     {
         private const string HotelRid = "BD669B07C541E55D31721CCB6C837AC9";
         private const string AllServices = "price_ws,price_bb,price_hb,price_fb,price_ai";
-        private static readonly DateTime Arrival = new DateTime(2026, 11, 19);
+        //Payment term methods (bitmask): 1 = deposit credit card, 4 = deposit bank transfer, 2/32 = no prepayment
+        private const int Deposit = 1 | 4;
+        private const int NoPrepaymentWithCreditCard = 2;
+        private const int NoPrepayment = 32;
 
         #region IsFreeCancellation
 
         public static IEnumerable<object?[]> FreeCancellationCases =>
             new List<object?[]>
             {
-                // refundable, refundable until arrival, no penalties
-                new object?[] { Policy(1, "2026-11-19T23:59:59"), true },
-                // refundable until after arrival
-                new object?[] { Policy(1, "2026-11-25T00:00:00"), true },
-                // refundable until before arrival, no penalties -> unclear what happens afterwards
-                new object?[] { Policy(1, "2026-11-18T23:59:59"), false },
-                // refundable until arrival but with penalties
-                new object?[] { Policy(1, "2026-11-19T23:59:59", (40, 30)), false },
+                // refundable, no prepayment (credit card as guarantee)
+                new object?[] { Policy(1, "2026-11-19T23:59:59"), NoPrepaymentWithCreditCard, true },
+                // refundable, no prepayment (no credit card)
+                new object?[] { Policy(1, "2026-11-19T23:59:59"), NoPrepayment, true },
+                // refundable until a date with penalties afterwards, no prepayment
+                new object?[] { Policy(1, "2026-10-19T23:59:59", (40, 30)), NoPrepayment, true },
+                // refundable but deposit has to be paid
+                new object?[] { Policy(1, "2026-11-19T23:59:59"), Deposit, false },
+                // refundable, deposit or full payment (methods 29 = 1 + 4 + 8 + 16)
+                new object?[] { Policy(1, "2026-11-19T23:59:59"), 29, false },
                 // not refundable
-                new object?[] { Policy(0, null, (100, 999)), false },
+                new object?[] { Policy(0, null, (100, 999)), NoPrepayment, false },
                 // refundable without date
-                new object?[] { Policy(1, null), false },
+                new object?[] { Policy(1, null), NoPrepayment, false },
+                // no payment term
+                new object?[] { Policy(1, "2026-11-19T23:59:59"), null, false },
                 // no cancel policy
-                new object?[] { null, false },
+                new object?[] { null, NoPrepayment, false },
             };
 
         [Theory]
         [MemberData(nameof(FreeCancellationCases))]
-        public void IsFreeCancellation(CancelPolicy? policy, bool expected)
+        public void IsFreeCancellation(CancelPolicy? policy, int? methods, bool expected)
         {
-            Assert.Equal(expected, ParseMssResponse.IsFreeCancellation(policy, Arrival));
+            var room = new RoomDetails()
+            {
+                CancelPolicy = policy,
+                PaymentTerm = methods != null ? new PaymentTerm() { Methods = methods.Value } : null,
+            };
+
+            Assert.Equal(expected, ParseMssResponse.IsFreeCancellation(room));
         }
 
         #endregion
@@ -52,19 +65,20 @@ namespace OdhApiCoreTests.Availability
         #region Parser
 
         [Fact]
-        public void OneRoom_CheapestFreeCancellationIsTheRateWithoutPenalties()
+        public void OneRoom_CheapestFreeCancellationIsTheRateWithoutPrepayment()
         {
             var response = Response(
                 Channel(
                     prices: new[]
                     {
-                        Price("71552", "11938077", 1, hb: 1400, cancelpolicy: "CP_PENALTY"),
-                        Price("71552", "6504030", 1, hb: 1680, cancelpolicy: "CP_FREE"),
+                        Price("71552", "11938077", 1, hb: 1400, cancelpolicy: "CP", paymentterm: "PT_DEPOSIT"),
+                        Price("71552", "6504030", 1, hb: 1680, cancelpolicy: "CP", paymentterm: "PT_NOPREPAYMENT"),
                     },
-                    cancelpolicies: new[]
+                    cancelpolicies: new[] { CancelPolicyXml("CP", 1, "2026-10-19T23:59:59", (70, 7), (40, 30)) },
+                    paymentterms: new[]
                     {
-                        CancelPolicyXml("CP_PENALTY", 1, "2026-10-19T23:59:59", (70, 7), (40, 30)),
-                        CancelPolicyXml("CP_FREE", 1, "2026-11-19T23:59:59"),
+                        PaymentTermXml("PT_DEPOSIT", Deposit),
+                        PaymentTermXml("PT_NOPREPAYMENT", NoPrepayment),
                     },
                     rooms: new[] { Room("71552", roomfree: 1) }
                 )
@@ -76,31 +90,47 @@ namespace OdhApiCoreTests.Availability
             Assert.Equal(1400, hotel.CheapestOffer_hb);
             Assert.Equal(1680, hotel.CheapestOfferFreeCancellation_hb);
             Assert.Equal(0, hotel.CheapestOfferFreeCancellation_bb);
-            Assert.True(hotel.AllRoomsFreeCancellation);
+            Assert.Equal(1680, hotel.CheapestOfferFreeCancellation);
 
             var cheapest = Assert.Single(hotel.CheapestOfferDetail);
             Assert.Equal("11938077", Assert.Single(cheapest.CheapestRoomCombinationDetail).OfferId);
-
-            var freecancellation = Assert.Single(hotel.CheapestOfferFreeCancellationDetail!);
-            Assert.Equal("hb", freecancellation.Service);
-            Assert.Equal("6504030", Assert.Single(freecancellation.CheapestRoomCombinationDetail).OfferId);
         }
 
         [Fact]
-        public void TwoRooms_OneRoomWithoutFreeCancellation_AllRoomsFreeCancellationIsFalse()
+        public void OneRoom_CheapestOfferFreeCancellationIsTheLowestBoard()
+        {
+            var response = Response(
+                Channel(
+                    prices: new[] { Price("1", "A", 1, hb: 1680, bb: 1500, cancelpolicy: "CP", paymentterm: "PT") },
+                    cancelpolicies: new[] { CancelPolicyXml("CP", 1, "2026-11-19T23:59:59") },
+                    paymentterms: new[] { PaymentTermXml("PT", NoPrepaymentWithCreditCard) },
+                    rooms: new[] { Room("1", roomfree: 1) }
+                )
+            );
+
+            var hotel = Assert.Single(Parse(response, 1).MssResponseShort);
+
+            Assert.Equal(1680, hotel.CheapestOfferFreeCancellation_hb);
+            Assert.Equal(1500, hotel.CheapestOfferFreeCancellation_bb);
+            Assert.Equal(1500, hotel.CheapestOfferFreeCancellation);
+        }
+
+        [Fact]
+        public void TwoRooms_OneRoomWithoutFreeCancellation_NoFreeCancellationPrice()
         {
             var response = Response(
                 Channel(
                     prices: new[]
                     {
-                        Price("1", "A", 1, hb: 1680, cancelpolicy: "CP_FREE"),
-                        Price("2", "B", 2, hb: 900, cancelpolicy: "CP_NONREFUNDABLE"),
+                        Price("1", "A", 1, hb: 1680, cancelpolicy: "CP_FREE", paymentterm: "PT"),
+                        Price("2", "B", 2, hb: 900, cancelpolicy: "CP_NONREFUNDABLE", paymentterm: "PT"),
                     },
                     cancelpolicies: new[]
                     {
                         CancelPolicyXml("CP_FREE", 1, "2026-11-19T23:59:59"),
                         CancelPolicyXml("CP_NONREFUNDABLE", 0, null, (100, 999)),
                     },
+                    paymentterms: new[] { PaymentTermXml("PT", NoPrepayment) },
                     rooms: new[] { Room("1", roomfree: 1), Room("2", roomfree: 1) }
                 )
             );
@@ -109,26 +139,26 @@ namespace OdhApiCoreTests.Availability
 
             Assert.Equal(2580, hotel.CheapestOffer_hb);
             Assert.Equal(0, hotel.CheapestOfferFreeCancellation_hb);
-            Assert.False(hotel.AllRoomsFreeCancellation);
-            Assert.Empty(hotel.CheapestOfferFreeCancellationDetail!);
+            Assert.Equal(0, hotel.CheapestOfferFreeCancellation);
         }
 
         [Fact]
-        public void TwoRooms_CheaperCombinationHasPenalties_FreeCancellationUsesMoreExpensiveCombination()
+        public void TwoRooms_CheaperCombinationNeedsDeposit_FreeCancellationUsesMoreExpensiveCombination()
         {
             var response = Response(
                 Channel(
                     prices: new[]
                     {
-                        Price("1", "PENALTY", 1, hb: 1400, cancelpolicy: "CP_PENALTY"),
-                        Price("1", "FREE", 1, hb: 1680, cancelpolicy: "CP_FREE"),
-                        Price("2", "PENALTY", 2, hb: 900, cancelpolicy: "CP_PENALTY"),
-                        Price("2", "FREE", 2, hb: 950, cancelpolicy: "CP_FREE"),
+                        Price("1", "DEPOSIT", 1, hb: 1400, cancelpolicy: "CP", paymentterm: "PT_DEPOSIT"),
+                        Price("1", "FREE", 1, hb: 1680, cancelpolicy: "CP", paymentterm: "PT_NOPREPAYMENT"),
+                        Price("2", "DEPOSIT", 2, hb: 900, cancelpolicy: "CP", paymentterm: "PT_DEPOSIT"),
+                        Price("2", "FREE", 2, hb: 950, cancelpolicy: "CP", paymentterm: "PT_NOPREPAYMENT"),
                     },
-                    cancelpolicies: new[]
+                    cancelpolicies: new[] { CancelPolicyXml("CP", 1, "2026-10-19T23:59:59", (40, 30)) },
+                    paymentterms: new[]
                     {
-                        CancelPolicyXml("CP_PENALTY", 1, "2026-10-19T23:59:59", (40, 30)),
-                        CancelPolicyXml("CP_FREE", 1, "2026-11-19T23:59:59"),
+                        PaymentTermXml("PT_DEPOSIT", Deposit),
+                        PaymentTermXml("PT_NOPREPAYMENT", NoPrepayment),
                     },
                     rooms: new[] { Room("1", roomfree: 1), Room("2", roomfree: 1) }
                 )
@@ -138,29 +168,57 @@ namespace OdhApiCoreTests.Availability
 
             Assert.Equal(2300, hotel.CheapestOffer_hb);
             Assert.Equal(2630, hotel.CheapestOfferFreeCancellation_hb);
-            Assert.True(hotel.AllRoomsFreeCancellation);
-
-            var combination = Assert.Single(hotel.CheapestOfferFreeCancellationDetail!);
-            Assert.Equal(new[] { 1, 2 }, combination.CheapestRoomCombinationDetail.Select(x => x.RoomSeq).OrderBy(x => x));
-            Assert.All(combination.CheapestRoomCombinationDetail, x => Assert.Equal("FREE", x.OfferId));
+            Assert.Equal(2630, hotel.CheapestOfferFreeCancellation);
         }
 
         [Fact]
-        public void TwoRooms_OnlyOneFreeRoomOfTheFreeCancellationRoomType_AllRoomsFreeCancellationIsFalse()
+        public void TwoRooms_FreeCancellationInDifferentBoards_TotalMixesBoards()
+        {
+            //room 1 has free cancellation only with hb, room 2 only with bb -> no board covers both rooms
+            var response = Response(
+                Channel(
+                    prices: new[]
+                    {
+                        Price("1", "A", 1, hb: 1680, cancelpolicy: "CP", paymentterm: "PT_NOPREPAYMENT"),
+                        Price("1", "B", 1, bb: 1500, cancelpolicy: "CP", paymentterm: "PT_DEPOSIT"),
+                        Price("2", "C", 2, hb: 900, cancelpolicy: "CP", paymentterm: "PT_DEPOSIT"),
+                        Price("2", "D", 2, bb: 800, cancelpolicy: "CP", paymentterm: "PT_NOPREPAYMENT"),
+                    },
+                    cancelpolicies: new[] { CancelPolicyXml("CP", 1, "2026-11-19T23:59:59") },
+                    paymentterms: new[]
+                    {
+                        PaymentTermXml("PT_DEPOSIT", Deposit),
+                        PaymentTermXml("PT_NOPREPAYMENT", NoPrepayment),
+                    },
+                    rooms: new[] { Room("1", roomfree: 1), Room("2", roomfree: 1) }
+                )
+            );
+
+            var hotel = Assert.Single(Parse(response, 2).MssResponseShort);
+
+            Assert.Equal(0, hotel.CheapestOfferFreeCancellation_hb);
+            Assert.Equal(0, hotel.CheapestOfferFreeCancellation_bb);
+            //room 1 with hb (1680) + room 2 with bb (800)
+            Assert.Equal(2480, hotel.CheapestOfferFreeCancellation);
+        }
+
+        [Fact]
+        public void TwoRooms_OnlyOneFreeRoomOfTheFreeCancellationRoomType_NoBoardPrice()
         {
             var response = Response(
                 Channel(
                     prices: new[]
                     {
-                        Price("1", "FREE", 1, hb: 1680, cancelpolicy: "CP_FREE"),
-                        Price("1", "FREE", 2, hb: 1680, cancelpolicy: "CP_FREE"),
-                        Price("2", "PENALTY", 1, hb: 900, cancelpolicy: "CP_PENALTY"),
-                        Price("2", "PENALTY", 2, hb: 900, cancelpolicy: "CP_PENALTY"),
+                        Price("1", "FREE", 1, hb: 1680, cancelpolicy: "CP", paymentterm: "PT_NOPREPAYMENT"),
+                        Price("1", "FREE", 2, hb: 1680, cancelpolicy: "CP", paymentterm: "PT_NOPREPAYMENT"),
+                        Price("2", "DEPOSIT", 1, hb: 900, cancelpolicy: "CP", paymentterm: "PT_DEPOSIT"),
+                        Price("2", "DEPOSIT", 2, hb: 900, cancelpolicy: "CP", paymentterm: "PT_DEPOSIT"),
                     },
-                    cancelpolicies: new[]
+                    cancelpolicies: new[] { CancelPolicyXml("CP", 1, "2026-11-19T23:59:59") },
+                    paymentterms: new[]
                     {
-                        CancelPolicyXml("CP_PENALTY", 1, "2026-10-19T23:59:59", (40, 30)),
-                        CancelPolicyXml("CP_FREE", 1, "2026-11-19T23:59:59"),
+                        PaymentTermXml("PT_DEPOSIT", Deposit),
+                        PaymentTermXml("PT_NOPREPAYMENT", NoPrepayment),
                     },
                     rooms: new[] { Room("1", roomfree: 1), Room("2", roomfree: 1) }
                 )
@@ -170,8 +228,9 @@ namespace OdhApiCoreTests.Availability
 
             //room 2 is only free once, so the cheapest combination is room 2 (900) + room 1 (1680)
             Assert.Equal(2580, hotel.CheapestOffer_hb);
+            //room type 1 is only free once, so there is no complete free cancellation combination
             Assert.Equal(0, hotel.CheapestOfferFreeCancellation_hb);
-            Assert.False(hotel.AllRoomsFreeCancellation);
+            Assert.Equal(0, hotel.CheapestOfferFreeCancellation);
         }
 
         [Fact]
@@ -190,12 +249,11 @@ namespace OdhApiCoreTests.Availability
 
             Assert.Equal(1400, hotel.CheapestOffer_hb);
             Assert.Null(hotel.CheapestOfferFreeCancellation_hb);
-            Assert.Null(hotel.AllRoomsFreeCancellation);
-            Assert.Null(hotel.CheapestOfferFreeCancellationDetail);
+            Assert.Null(hotel.CheapestOfferFreeCancellation);
         }
 
         [Fact]
-        public void CancelPolicyWithoutPaymentTerm_IsParsed()
+        public void CancelPolicyWithoutPaymentTerm_IsParsedButNotFreeCancellation()
         {
             //Regression: cancel_policy_id without payment_term_id / payment_terms made the whole result null
             var response = Response(
@@ -211,7 +269,7 @@ namespace OdhApiCoreTests.Availability
             var room = Assert.Single(hotel.RoomDetails);
             Assert.Null(room.PaymentTerm);
             Assert.Equal("CP_FREE", room.CancelPolicy?.Id);
-            Assert.Equal(1680, hotel.CheapestOfferFreeCancellation_hb);
+            Assert.Equal(0, hotel.CheapestOfferFreeCancellation_hb);
         }
 
         [Fact]
@@ -270,8 +328,7 @@ namespace OdhApiCoreTests.Availability
                 roompersons,
                 "sinfo",
                 "2",
-                false,
-                Arrival
+                false
             );
 
             Assert.NotNull(result);
@@ -308,18 +365,32 @@ namespace OdhApiCoreTests.Availability
             );
         }
 
-        private static XElement Channel(XElement[] prices, XElement[]? cancelpolicies, XElement[] rooms)
+        private static XElement Channel(
+            XElement[] prices,
+            XElement[]? cancelpolicies,
+            XElement[] rooms,
+            XElement[]? paymentterms = null
+        )
         {
             return new XElement(
                 "channel",
                 new XElement("channel_id", "hgv"),
                 new XElement("room_price", prices),
                 cancelpolicies != null ? new XElement("cancel_policies", cancelpolicies) : null,
+                paymentterms != null ? new XElement("payment_terms", paymentterms) : null,
                 new XElement("room_description", rooms)
             );
         }
 
-        private static XElement Price(string roomid, string offerid, int roomseq, double hb, string? cancelpolicy = null)
+        private static XElement Price(
+            string roomid,
+            string offerid,
+            int roomseq,
+            double? hb = null,
+            double? bb = null,
+            string? cancelpolicy = null,
+            string? paymentterm = null
+        )
         {
             return new XElement(
                 "price",
@@ -328,9 +399,22 @@ namespace OdhApiCoreTests.Availability
                 new XElement("room_seq", roomseq),
                 new XElement(
                     "price_total",
-                    new XElement("price_hb", hb.ToString(CultureInfo.InvariantCulture))
+                    hb != null ? new XElement("price_hb", hb.Value.ToString(CultureInfo.InvariantCulture)) : null,
+                    bb != null ? new XElement("price_bb", bb.Value.ToString(CultureInfo.InvariantCulture)) : null
                 ),
-                cancelpolicy != null ? new XElement("cancel_policy_id", cancelpolicy) : null
+                cancelpolicy != null ? new XElement("cancel_policy_id", cancelpolicy) : null,
+                paymentterm != null ? new XElement("payment_term_id", paymentterm) : null
+            );
+        }
+
+        private static XElement PaymentTermXml(string id, int methods)
+        {
+            return new XElement(
+                "payment_term",
+                new XElement("id", id),
+                new XElement("methods", methods),
+                new XElement("prepayment", (methods & (2 | 32)) != 0 ? 0 : 30),
+                new XElement("description", "test")
             );
         }
 

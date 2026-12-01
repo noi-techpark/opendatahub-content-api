@@ -125,8 +125,7 @@ namespace MSS
                     myroompersons,
                     requestsource,
                     version,
-                    withoutmssids,
-                    arrival
+                    withoutmssids
                 );
 
                 return myparsedresponse;

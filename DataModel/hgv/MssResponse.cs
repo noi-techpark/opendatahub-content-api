@@ -50,21 +50,19 @@ namespace DataModel
         public double? CheapestOffer_fb { get; set; }
         public double? CheapestOffer_ai { get; set; }
 
-        //Cheapest offers with free cancellation per Service (null = cancel policies not requested/available)
+        //Cheapest total with free cancellation for all requested rooms, each room can have a different Service (null = cancel policies not requested/available, 0 = none)
+        public double? CheapestOfferFreeCancellation { get; set; }
+
+        //Cheapest offers with free cancellation per Service (null = cancel policies not requested/available, 0 = none)
         public double? CheapestOfferFreeCancellation_ws { get; set; }
         public double? CheapestOfferFreeCancellation_bb { get; set; }
         public double? CheapestOfferFreeCancellation_hb { get; set; }
         public double? CheapestOfferFreeCancellation_fb { get; set; }
         public double? CheapestOfferFreeCancellation_ai { get; set; }
 
-        //All requested rooms can be booked with free cancellation (null = cancel policies not requested/available)
-        public bool? AllRoomsFreeCancellation { get; set; }
-
         public virtual ICollection<RoomDetails> RoomDetails { get; set; } = new List<RoomDetails>();
 
         public virtual ICollection<CheapestRoomCombination> CheapestOfferDetail { get; set; }
-
-        public virtual ICollection<CheapestRoomCombination>? CheapestOfferFreeCancellationDetail { get; set; }
     }
 
     public class RoomDetails
