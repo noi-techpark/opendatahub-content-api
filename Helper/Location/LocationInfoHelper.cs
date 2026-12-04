@@ -447,6 +447,7 @@ namespace Helper.Location
             var districtquery = QueryFactory
                 .Query("districts")
                 .Select("data")
+                .ActiveFilter_GeneratedColumn(true)
                 .ApplyOrdering_GeneratedColumns(geosearchresult, null)
                 .Limit(limitto);
 
@@ -481,10 +482,12 @@ namespace Helper.Location
             string wheregeo = PostgresSQLHelper.GetGeoWhereSimple_GeneratedColumns(latitude, longitude, radius);
             string orderbygeo = PostgresSQLHelper.GetGeoOrderBySimple_GeneratedColumns(latitude, longitude);
 
+            //Only active districts are assigned (inactive ones are e.g. duplicates or aggregations like "Brixen Umland")
             var query = QueryFactory
                 .Query("districts")
                 .Select("data")
                 .WhereRaw(wheregeo)
+                .ActiveFilter_GeneratedColumn(true)
                 .When(tvid != null, x => x.WhereRaw("data#>>'\\{TourismvereinId\\}' = $$", tvid))
                 .OrderByRaw(orderbygeo);
 
@@ -496,6 +499,7 @@ namespace Helper.Location
                 .Query("districts")
                 .Select("data")
                 .WhereRaw(wheregeo)
+                .ActiveFilter_GeneratedColumn(true)
                 .OrderByRaw(orderbygeo);
                 district = await query2.GetObjectSingleAsync<District>();
             }
