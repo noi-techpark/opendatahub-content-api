@@ -201,6 +201,13 @@ namespace MSS
                         {
                             MssResponseShort myresp = new MssResponseShort();
 
+                            //Free cancellation can only be evaluated if cancel policies are delivered (MSS Version 2 with offer details)
+                            bool freecancellationevaluated =
+                                version == "2"
+                                && mychanneloffer.Element("cancel_policies") != null;
+                            Dictionary<string, List<CheapestOffer>> freecancellationofferlist =
+                                new Dictionary<string, List<CheapestOffer>>();
+
                             myresp.HotelId = Convert.ToInt32(myhotelresult.Element("id").Value);
                             myresp.A0RID = myhotelresult.Element("id_lts").Value;
                             if (myhotelresult.Element("bookable").Value == "1")
@@ -566,7 +573,7 @@ namespace MSS
                                                         )
                                                             mypenalty.Datefrom = null;
                                                         else
-                                                            Convert.ToDateTime(
+                                                            mypenalty.Datefrom = Convert.ToDateTime(
                                                                 penalty.Element("datefrom").Value
                                                             );
                                                     else
@@ -616,6 +623,7 @@ namespace MSS
                                                 new CheapestOffer()
                                                 {
                                                     RoomId = myroom.RoomId,
+                                                    OfferId = myroom.OfferId,
                                                     RoomSeq = (int)myroom.RoomSeq,
                                                     Price = mycurrentpricews,
                                                     RoomFree = 0,
@@ -645,6 +653,7 @@ namespace MSS
                                                 new CheapestOffer()
                                                 {
                                                     RoomId = myroom.RoomId,
+                                                    OfferId = myroom.OfferId,
                                                     RoomSeq = (int)myroom.RoomSeq,
                                                     Price = mycurrentpricebb,
                                                     RoomFree = 0,
@@ -674,6 +683,7 @@ namespace MSS
                                                 new CheapestOffer()
                                                 {
                                                     RoomId = myroom.RoomId,
+                                                    OfferId = myroom.OfferId,
                                                     RoomSeq = (int)myroom.RoomSeq,
                                                     Price = mycurrentpricehb,
                                                     RoomFree = 0,
@@ -703,6 +713,7 @@ namespace MSS
                                                 new CheapestOffer()
                                                 {
                                                     RoomId = myroom.RoomId,
+                                                    OfferId = myroom.OfferId,
                                                     RoomSeq = (int)myroom.RoomSeq,
                                                     Price = mycurrentpricefb,
                                                     RoomFree = 0,
@@ -732,6 +743,7 @@ namespace MSS
                                                 new CheapestOffer()
                                                 {
                                                     RoomId = myroom.RoomId,
+                                                    OfferId = myroom.OfferId,
                                                     RoomSeq = (int)myroom.RoomSeq,
                                                     Price = mycurrentpriceai,
                                                     RoomFree = 0,
@@ -763,6 +775,7 @@ namespace MSS
                                         new CheapestOffer()
                                         {
                                             RoomId = myroom.RoomId,
+                                            OfferId = myroom.OfferId,
                                             RoomSeq = (int)myroom.RoomSeq,
                                             Price = mycurrentprice,
                                             RoomFree = 0,
@@ -910,6 +923,12 @@ namespace MSS
                                 }
                                 //myroom.MssResponseShort = myresp;
 
+                                if (
+                                    freecancellationevaluated
+                                    && IsFreeCancellation(myroom)
+                                )
+                                    AddFreeCancellationOffers(freecancellationofferlist, myroom);
+
                                 myresp.RoomDetails.Add(myroom);
                             }
 
@@ -1007,6 +1026,14 @@ namespace MSS
                                 }
                             }
 
+                            //Cheapest offers with free cancellation calculation
+                            if (freecancellationevaluated)
+                                SetCheapestFreeCancellationOffers(
+                                    myresp,
+                                    freecancellationofferlist,
+                                    rooms
+                                );
+
                             if (
                                 myresp.CheapestOfferDetail != null
                                 && myresp.CheapestOfferDetail.Count > 0
@@ -1031,6 +1058,126 @@ namespace MSS
             }
         }
 
+
+        private static readonly string[] freecancellationservices = { "ws", "bb", "hb", "fb", "ai" };
+
+        //Payment methods without prepayment (payment at the accommodation): 2 = credit card only as guarantee, 32 = no credit card needed
+        private const int PaymentMethodsWithoutPrepayment = 2 | 32;
+
+        /// <summary>
+        /// Free cancellation (rule used by suedtirol.info), evaluated per room offer:
+        /// CancelPolicy is refundable with a RefundableUntil date AND the PaymentTerm methods include 2 or 32
+        /// </summary>
+        public static bool IsFreeCancellation(RoomDetails room)
+        {
+            return room.CancelPolicy != null
+                && room.CancelPolicy.Refundable == 1
+                && room.CancelPolicy.RefundableUntil != null
+                && room.PaymentTerm != null
+                && (room.PaymentTerm.Methods & PaymentMethodsWithoutPrepayment) != 0;
+        }
+
+        private static double? GetServicePrice(RoomDetails room, string service)
+        {
+            return service switch
+            {
+                "ws" => room.Price_ws,
+                "bb" => room.Price_bb,
+                "hb" => room.Price_hb,
+                "fb" => room.Price_fb,
+                "ai" => room.Price_ai,
+                _ => null,
+            };
+        }
+
+        private static void AddFreeCancellationOffers(
+            Dictionary<string, List<CheapestOffer>> freecancellationofferlist,
+            RoomDetails room
+        )
+        {
+            foreach (var service in freecancellationservices)
+            {
+                var price = GetServicePrice(room, service);
+                if (price == null || price <= 0)
+                    continue;
+
+                if (!freecancellationofferlist.ContainsKey(service))
+                    freecancellationofferlist.Add(service, new List<CheapestOffer>());
+
+                freecancellationofferlist[service]
+                    .Add(
+                        new CheapestOffer()
+                        {
+                            RoomId = room.RoomId,
+                            RoomSeq = room.RoomSeq ?? 0,
+                            OfferId = room.OfferId,
+                            Price = (double)price,
+                            RoomFree = room.Roomfree ?? 0,
+                        }
+                    );
+            }
+        }
+
+        private static void SetCheapestFreeCancellationOffers(
+            MssResponseShort myresp,
+            Dictionary<string, List<CheapestOffer>> freecancellationofferlist,
+            int rooms
+        )
+        {
+            foreach (var service in freecancellationservices)
+            {
+                double price = freecancellationofferlist.ContainsKey(service)
+                    ? GetCompleteCombinationPrice(freecancellationofferlist[service], rooms, service)
+                    : 0;
+
+                switch (service)
+                {
+                    case "ws":
+                        myresp.CheapestOfferFreeCancellation_ws = price;
+                        break;
+                    case "bb":
+                        myresp.CheapestOfferFreeCancellation_bb = price;
+                        break;
+                    case "hb":
+                        myresp.CheapestOfferFreeCancellation_hb = price;
+                        break;
+                    case "fb":
+                        myresp.CheapestOfferFreeCancellation_fb = price;
+                        break;
+                    case "ai":
+                        myresp.CheapestOfferFreeCancellation_ai = price;
+                        break;
+                }
+            }
+
+            //Cheapest free cancellation total for all requested rooms, every room can have a different Service
+            //(each Service price of an offer is a separate candidate, RoomFree is respected by RoomId)
+            myresp.CheapestOfferFreeCancellation = GetCompleteCombinationPrice(
+                freecancellationofferlist.Values.SelectMany(x => x).ToList(),
+                rooms,
+                "mixed"
+            );
+        }
+
+        //Price of the cheapest combination, 0 if there is no offer for every requested room
+        private static double GetCompleteCombinationPrice(
+            List<CheapestOffer> offers,
+            int rooms,
+            string service
+        )
+        {
+            var cheapestcombination = RoomCalculationHelper.CalculateCheapestRooms(
+                offers,
+                rooms,
+                service
+            );
+
+            return
+                cheapestcombination != null
+                && cheapestcombination.CheapestRoomCombinationDetail.Count == rooms
+                ? cheapestcombination.Price
+                : 0;
+        }
 
         public static IEnumerable<MssResponseBaseSearch> ParseBaseSearchResponse(
             XElement mssresponse
