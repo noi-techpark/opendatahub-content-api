@@ -133,8 +133,118 @@ namespace Helper
             return cheapestcombination ?? new();
         }
 
-        //TO TEST
+        //Upper limit of search steps, keeps CPU usage bounded on very large requests (the best combination found so far is returned)
+        private const int MaxSearchSteps = 100000;
+
+        /// <summary>
+        /// Cheapest combination with one offer per requested room (RoomSeq), using a room type (RoomId) at most RoomFree times.
+        /// Exact branch and bound search, bounded in CPU/memory:
+        /// - per RoomSeq only the cheapest offer per RoomId and only the cheapest "rooms" RoomIds are candidates
+        ///   (exact: the other RoomSeqs can use up at most rooms - 1 RoomIds, so one of these candidates is always still free)
+        /// - the greedy result is the starting upper bound, so the result is never worse than the greedy one
+        /// - branches are cut when they cannot become cheaper than the best combination found so far
+        /// - at most MaxSearchSteps steps
+        /// Returns an empty combination if there is no offer for every requested room.
+        /// </summary>
         private static CheapestRoomCombination CalculateCheapestRoomCombinations(
+            IEnumerable<CheapestOffer> cheapestofferlist,
+            int rooms,
+            string service
+        )
+        {
+            var candidatesbyroomseq = new List<CheapestOffer[]>();
+
+            for (int i = 1; i <= rooms; i++)
+            {
+                var candidates = cheapestofferlist
+                    .Where(x => x.RoomSeq == i && x.RoomFree > 0)
+                    .GroupBy(x => x.RoomId)
+                    .Select(x => x.OrderBy(y => y.Price).First())
+                    .OrderBy(x => x.Price)
+                    .Take(rooms)
+                    .ToArray();
+
+                //No offer for this requested room, no combination possible
+                if (candidates.Length == 0)
+                    return new();
+
+                candidatesbyroomseq.Add(candidates);
+            }
+
+            //Requested rooms with fewest candidates first, cuts the search tree early
+            var ordered = candidatesbyroomseq.OrderBy(x => x.Length).ToArray();
+
+            //Lower bound: sum of the cheapest candidate of all remaining requested rooms
+            var remainingminprice = new double[rooms + 1];
+            for (int i = rooms - 1; i >= 0; i--)
+                remainingminprice[i] = remainingminprice[i + 1] + ordered[i][0].Price;
+
+            var greedy = CalculateCheapestRoomCombinationsGreedy(cheapestofferlist, rooms, service);
+
+            double bestprice =
+                greedy.CheapestRoomCombinationDetail.Count == rooms
+                    ? greedy.Price
+                    : double.MaxValue;
+            CheapestOffer[]? best = null;
+
+            //Greedy is already optimal if it equals the lower bound
+            if (bestprice > remainingminprice[0])
+            {
+                var current = new CheapestOffer[rooms];
+                var used = new Dictionary<string, int>();
+                int steps = 0;
+
+                void Search(int index, double price)
+                {
+                    if (index == rooms)
+                    {
+                        bestprice = price;
+                        best = (CheapestOffer[])current.Clone();
+                        return;
+                    }
+
+                    foreach (var candidate in ordered[index])
+                    {
+                        if (++steps > MaxSearchSteps)
+                            return;
+
+                        //Candidates are sorted by price, all following ones are more expensive
+                        if (price + candidate.Price + remainingminprice[index + 1] >= bestprice)
+                            return;
+
+                        used.TryGetValue(candidate.RoomId, out int usedcount);
+                        if (usedcount >= candidate.RoomFree)
+                            continue;
+
+                        used[candidate.RoomId] = usedcount + 1;
+                        current[index] = candidate;
+                        Search(index + 1, price + candidate.Price);
+                        used[candidate.RoomId] = usedcount;
+                    }
+                }
+
+                Search(0, 0);
+            }
+
+            //No cheaper combination than the greedy one found
+            if (best == null)
+            {
+                if (greedy.CheapestRoomCombinationDetail.Count < rooms)
+                    return new();
+
+                best = greedy.CheapestRoomCombinationDetail.ToArray();
+            }
+
+            return new CheapestRoomCombination()
+            {
+                Service = service,
+                CheapestRoomCombinationDetail = best.OrderBy(x => x.RoomSeq).ToList(),
+            };
+        }
+
+        //Old calculation: per requested room the cheapest offer with free units left, no backtracking.
+        //Fast but not always the cheapest combination, used as starting point for CalculateCheapestRoomCombinations
+        private static CheapestRoomCombination CalculateCheapestRoomCombinationsGreedy(
             IEnumerable<CheapestOffer> cheapestofferlist,
             int rooms,
             string service
