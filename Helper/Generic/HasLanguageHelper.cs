@@ -163,6 +163,11 @@ namespace Helper
                             mypoiactivity.HasLanguage.Remove(language);
                     }
                 }
+                //Language not present in any language-dependent field: remove it
+                else if (mypoiactivity.HasLanguage.Contains(language))
+                {
+                    mypoiactivity.HasLanguage.Remove(language);
+                }
             }
         }
 
@@ -295,6 +300,11 @@ namespace Helper
                             myarticle.HasLanguage.Remove(language);
                     }
                 }
+                //Language not present in any language-dependent field: remove it
+                else if (myarticle.HasLanguage.Contains(language))
+                {
+                    myarticle.HasLanguage.Remove(language);
+                }
             }
         }
 
@@ -418,6 +428,11 @@ namespace Helper
                             mypoiactivity.HasLanguage.Remove(language);
                     }
                 }
+                //Language not present in any language-dependent field: remove it
+                else if (mypoiactivity.HasLanguage.Contains(language))
+                {
+                    mypoiactivity.HasLanguage.Remove(language);
+                }
             }
         }
 
@@ -528,6 +543,11 @@ namespace Helper
                         if (mypoiactivity.HasLanguage.Contains(language))
                             mypoiactivity.HasLanguage.Remove(language);
                     }
+                }
+                //Language not present in any language-dependent field: remove it
+                else if (mypoiactivity.HasLanguage.Contains(language))
+                {
+                    mypoiactivity.HasLanguage.Remove(language);
                 }
             }
         }
@@ -696,6 +716,11 @@ namespace Helper
                             mydata.HasLanguage.Remove(language);
                     }
                 }
+                //Language not present in any language-dependent field: remove it
+                else if (mydata.HasLanguage.Contains(language))
+                {
+                    mydata.HasLanguage.Remove(language);
+                }
             }
         }
 
@@ -781,6 +806,11 @@ namespace Helper
                             mypoiactivity.HasLanguage.Remove(language);
                     }
                 }
+                //Language not present in any language-dependent field: remove it
+                else if (mypoiactivity.HasLanguage.Contains(language))
+                {
+                    mypoiactivity.HasLanguage.Remove(language);
+                }
             }
         }
 
@@ -839,6 +869,11 @@ namespace Helper
                         if (mypoiactivity.HasLanguage.Contains(language))
                             mypoiactivity.HasLanguage.Remove(language);
                     }
+                }
+                //Language not present in any language-dependent field: remove it
+                else if (mypoiactivity.HasLanguage.Contains(language))
+                {
+                    mypoiactivity.HasLanguage.Remove(language);
                 }
             }
         }
@@ -955,6 +990,11 @@ namespace Helper
                             mypoiactivity.HasLanguage.Remove(language);
                     }
                 }
+                //Language not present in any language-dependent field: remove it
+                else if (mypoiactivity.HasLanguage.Contains(language))
+                {
+                    mypoiactivity.HasLanguage.Remove(language);
+                }
             }
         }
 
@@ -1017,6 +1057,11 @@ namespace Helper
                         if (mydata.HasLanguage.Contains(language))
                             mydata.HasLanguage.Remove(language);
                     }
+                }
+                //Language not present in any language-dependent field: remove it
+                else if (mydata.HasLanguage.Contains(language))
+                {
+                    mydata.HasLanguage.Remove(language);
                 }
             }
         }
