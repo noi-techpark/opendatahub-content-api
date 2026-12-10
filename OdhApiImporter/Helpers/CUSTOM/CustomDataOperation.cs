@@ -2881,26 +2881,36 @@ namespace OdhApiImporter.Helpers
 
                         //Same sorting as UpdateTagsExtension
                         acco.TagIds = acco.TagIds!.Distinct().OrderBy(x => x).ToList();
+                    }
 
-                        //Add only the missing Tags and remove the no longer valid idm Tags, the other ones are not touched
-                        var tags = acco.Tags != null
-                            ? acco.Tags.Where(x => !removedtagids.Contains(x.Id)).ToList()
-                            : new List<Tags>();
-                        foreach (var tagid in addedtagids)
-                        {
-                            if (!idmtags.TryGetValue(tagid, out var tag) || tags.Any(x => x.Id == tagid))
-                                continue;
+                    //Remove the no longer valid idm Tags, the other ones are not touched
+                    var tags = acco.Tags != null
+                        ? acco.Tags.Where(x => !removedtagids.Contains(x.Id)).ToList()
+                        : new List<Tags>();
+                    bool tagschanged = acco.Tags != null && tags.Count != acco.Tags.Count;
 
-                            tags.Add(
-                                new Tags()
-                                {
-                                    Id = tagid,
-                                    Source = tag.Source,
-                                    Type = FillTagsObject.GetTypeFromTagTypes(tag.Types),
-                                    Name = FillTagsObject.GetTagName(tag.TagName),
-                                }
-                            );
-                        }
+                    //Add every idm Tag that is in TagIds but missing in Tags (not only the newly assigned ones,
+                    //records imported before AccommodationTypesToTags was run have the TagIds but not the Tags)
+                    foreach (var tagid in tagidsafter)
+                    {
+                        if (!idmtags.TryGetValue(tagid, out var tag) || tags.Any(x => x.Id == tagid))
+                            continue;
+
+                        tags.Add(
+                            new Tags()
+                            {
+                                Id = tagid,
+                                Source = tag.Source,
+                                Type = FillTagsObject.GetTypeFromTagTypes(tag.Types),
+                                Name = FillTagsObject.GetTagName(tag.TagName),
+                            }
+                        );
+                        tagschanged = true;
+                    }
+
+                    if (tagschanged)
+                    {
+                        changed = true;
                         //Same sorting as UpdateTagsExtension
                         acco.Tags = tags.OrderBy(x => x.Id).ToList();
                     }
