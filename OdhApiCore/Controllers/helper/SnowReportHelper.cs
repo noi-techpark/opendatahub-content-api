@@ -149,7 +149,7 @@ namespace OdhApiCore.Controllers.helper
             string lang,
             SkiArea skiarea,
             IEnumerable<WebcamInfo> webcams,
-            LTSActivitySearchResult summaries,
+            LTSActivitySearchResult? summaries,
             IEnumerable<MeasuringpointReduced> measuringpoints
         )
         {
@@ -159,21 +159,25 @@ namespace OdhApiCore.Controllers.helper
             {
                 string noinfotext = "";
 
-                mysnowreport.Areaname = skiarea.Detail[lang].Title;
+                //If the requested language is missing fall back to de (or the first available language)
+                var detail = GetValueOrFallback(skiarea.Detail, lang);
+                var contactinfo = GetValueOrFallback(skiarea.ContactInfos, lang);
+
+                mysnowreport.Areaname = detail?.Title;
                 mysnowreport.RID = skiarea.Id;
                 mysnowreport.lang = lang;
-                mysnowreport.Skiregion = skiarea.SkiRegionName[lang];
+                mysnowreport.Skiregion = GetValueOrFallback(skiarea.SkiRegionName, lang);
 
                 //mysnowreport.LastUpdate = skiarea.LastChange;
 
-                mysnowreport.contactadress = skiarea.ContactInfos[lang].Address;
-                mysnowreport.contactcap = skiarea.ContactInfos[lang].ZipCode;
-                mysnowreport.contactcity = skiarea.ContactInfos[lang].City;
-                mysnowreport.contacttel = skiarea.ContactInfos[lang].Phonenumber;
-                mysnowreport.contactfax = skiarea.ContactInfos[lang].Faxnumber;
-                mysnowreport.contactmail = skiarea.ContactInfos[lang].Email;
-                mysnowreport.contactweburl = skiarea.ContactInfos[lang].Url;
-                mysnowreport.contactlogo = skiarea.ContactInfos[lang].LogoUrl;
+                mysnowreport.contactadress = contactinfo?.Address;
+                mysnowreport.contactcap = contactinfo?.ZipCode;
+                mysnowreport.contactcity = contactinfo?.City;
+                mysnowreport.contacttel = contactinfo?.Phonenumber;
+                mysnowreport.contactfax = contactinfo?.Faxnumber;
+                mysnowreport.contactmail = contactinfo?.Email;
+                mysnowreport.contactweburl = contactinfo?.Url;
+                mysnowreport.contactlogo = contactinfo?.LogoUrl;
                 mysnowreport.contactgpseast = skiarea.Longitude != null ? skiarea.Longitude.Value.ToString(CultureInfo.InvariantCulture) : null;
                 mysnowreport.contactgpsnorth = skiarea.Latitude != null ? skiarea.Latitude.Value.ToString(CultureInfo.InvariantCulture) : null;
 
@@ -181,13 +185,18 @@ namespace OdhApiCore.Controllers.helper
                 mysnowreport.SkiMapUrl = skiarea.SkiAreaMapURL;
 
                 //TO CHECK RANDOM?
-                mysnowreport.WebcamUrl = webcams.Select(x => x.WebCamProperties.WebcamUrl).ToList();                
+                mysnowreport.WebcamUrl = webcams
+                    .Where(x => x.WebCamProperties != null)
+                    .Select(x => x.WebCamProperties.WebcamUrl)
+                    .ToList();                
 
-                //Summaries??? does not exist anymore
-                var myliftsummary = summaries.resultSet.filterAndSummaryGroups.Select(x => x.filters.Where(x => x.id == 2).FirstOrDefault()).FirstOrDefault();
-                var myslopesummary = summaries.resultSet.filterAndSummaryGroups.Select(x => x.filters.Where(x => x.id == 0).FirstOrDefault()).FirstOrDefault();
-                var mycrosscountryskisummary = summaries.resultSet.filterAndSummaryGroups.Select(x => x.filters.Where(x => x.id == 1).FirstOrDefault()).FirstOrDefault();
-                var mysledgesummary = summaries.resultSet.filterAndSummaryGroups.Select(x => x.filters.Where(x => x.id == 3).FirstOrDefault()).FirstOrDefault();
+                //Summaries (null if the skiarea has no LTS Areas)
+                var filterandsummarygroups = summaries?.resultSet?.filterAndSummaryGroups;
+
+                var myliftsummary = filterandsummarygroups?.Select(x => x.filters.Where(x => x.id == 2).FirstOrDefault()).FirstOrDefault();
+                var myslopesummary = filterandsummarygroups?.Select(x => x.filters.Where(x => x.id == 0).FirstOrDefault()).FirstOrDefault();
+                var mycrosscountryskisummary = filterandsummarygroups?.Select(x => x.filters.Where(x => x.id == 1).FirstOrDefault()).FirstOrDefault();
+                var mysledgesummary = filterandsummarygroups?.Select(x => x.filters.Where(x => x.id == 3).FirstOrDefault()).FirstOrDefault();
 
                 if (myliftsummary != null)
                 {
@@ -252,6 +261,20 @@ namespace OdhApiCore.Controllers.helper
             {
                 return null;
             }
+        }
+
+        private static T? GetValueOrFallback<T>(IDictionary<string, T>? dict, string lang)
+        {
+            if (dict == null || dict.Count == 0)
+                return default;
+
+            if (dict.TryGetValue(lang, out var value) && value != null)
+                return value;
+
+            if (dict.TryGetValue("de", out var valuede) && valuede != null)
+                return valuede;
+
+            return dict.Values.FirstOrDefault(x => x != null);
         }
 
 
