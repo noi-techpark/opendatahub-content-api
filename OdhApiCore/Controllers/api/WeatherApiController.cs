@@ -659,6 +659,9 @@ namespace OdhApiCore.Controllers
                         cancellationToken
                     );
 
+                    if (snowreport == null)
+                        return NotFound();
+
                     if (pagingrequested)
                     {
                         return Ok(
@@ -778,6 +781,9 @@ namespace OdhApiCore.Controllers
                     id.ToUpper().Replace("_SNOWREPORT", ""),
                     cancellationToken
                 );
+
+                if (snowreport == null)
+                    return NotFound();
 
                 return Ok(snowreport);
             }
@@ -1696,7 +1702,7 @@ namespace OdhApiCore.Controllers
         #region SnowReport
 
         /// GET Snowreport Data by SkiareaID LIVE
-        private async Task<SnowReportBaseData> GetSnowReportBaseData(
+        private async Task<SnowReportBaseData?> GetSnowReportBaseData(
             string? lang,
             string skiareaid,
             CancellationToken cancellationToken
@@ -1750,12 +1756,22 @@ namespace OdhApiCore.Controllers
 
             //Get Measuringpoints
 
-            //Get Summaries
-            var summaries = await SnowReportHelper.GetSummaries(skiarea.AreaIds, settings);
-            var measuringpoints = await SnowReportHelper.GetMeasuringPoints(skiarea.AreaIds, lang, settings);
+            //Get Summaries and Measuringpoints from LTS, only if the skiarea is linked to LTS Areas
+            //(e.g. skiareas outside of South Tyrol like Nauders or Minschuns have no LTS data)
+            LTSAPI.LTSActivitySearchResult? summaries = null;
+            IEnumerable<MeasuringpointReduced> measuringpoints = new List<MeasuringpointReduced>();
+
+            if (skiarea.AreaIds != null && skiarea.AreaIds.Count > 0)
+            {
+                summaries = await SnowReportHelper.GetSummaries(skiarea.AreaIds, settings);
+                measuringpoints = await SnowReportHelper.GetMeasuringPoints(skiarea.AreaIds, lang, settings);
+            }
 
             var mysnowreport = await SnowReportHelper.ParseMySnowReportData(lang, skiarea, webcamlist, summaries, measuringpoints);
 
+            //Snowreport could not be created
+            if (mysnowreport == null)
+                return null;
 
             mysnowreport.Id = mysnowreport.RID + "_SNOWREPORT";
 
