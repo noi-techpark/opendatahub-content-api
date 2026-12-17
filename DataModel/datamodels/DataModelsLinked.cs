@@ -2460,6 +2460,16 @@ namespace DataModel
         public LocationInfoLinked LocationInfo { get; set; }
     }
 
+    //Same data as WeatherForecastLinked, retrieved by the SIAG municipality weather service. Id is the ISTAT code
+    public class WeatherMunicipalityLinked : WeatherForecastLinked
+    {
+        [SwaggerSchema(Description = "generated field", ReadOnly = true)]
+        public new string? Self
+        {
+            get { return "Weather/Municipality/" + this.Id; }
+        }
+    }
+
     public class ODHTagLinked : SmgTags, IMetaData
     {
         public Metadata? _Meta { get; set; }

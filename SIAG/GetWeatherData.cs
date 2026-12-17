@@ -152,6 +152,13 @@ namespace SIAG
 
         #region District Weather
 
+        //Checks if the passed district id is configured
+        public static bool BezirkExists(string bezirksid, string xmldir) =>
+            XDocument
+                .Load(xmldir + "BezirkWeather.xml")
+                .Root?.Elements("Bezirk")
+                .Any(x => x.Attribute("ID")?.Value == bezirksid) == true;
+
         public static async Task<IEnumerable<string>> GetCurrentBezirkWeatherAsync(
             string lang,
             string bezirksid,
