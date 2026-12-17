@@ -405,7 +405,9 @@ namespace OdhApiCore.Controllers
                         geosearchresult,
                         rawsort,
                         sortifseednull
-                    );
+                    )
+                    //Unique tiebreaker, otherwise events with equal sort values (e.g. empty Shortname) are returned in random order
+                    .OrderBy("id");
 
                 //IF getasidarray set simply return array of ids
                 if (getasidarray)
