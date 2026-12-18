@@ -249,11 +249,15 @@ namespace OdhApiCore.Controllers
 
         /// <summary>
         /// GET District Weather LIVE
+        /// DEPRECATED: the district weather is no longer provided by the data provider (SIAG).
+        /// For compatibility a temporary fix is online: the district weather is created from the municipality weather of one municipality per district
+        /// (1 Bozen, 2 Meran, 3 Schlanders, 4 Klausen, 5 Sterzing, 6 Bruneck, 7 Abtei/Badia).
+        /// Freeze, Thunderstorm and Part1-Part4 are not available and are set to 0. Please use Weather/Municipality.
         /// </summary>
         /// <param name="language">Language</param>
         /// <param name="locfilter">Locfilter (possible values: filter by District 1 = Etschtal/Überetsch/Unterland, 2 = Burggrafenamt, 3 = Vinschgau, 4 = Eisacktal und Sarntal, 5 = Wipptal, 6 = Pustertal/Dolomiten, 7 = Ladinien-Dolomiten | filter nearest DistrictWeather to Region,TV,Municipality,Fraction reg + REGIONID = (Filter by Region), tvs + TOURISMVEREINID = (Filter by Tourismverein), mun + MUNICIPALITYID = (Filter by Municipality), fra + FRACTIONID = (Filter by Fraction))</param>
         /// <returns>Bezirks Weather Object</returns>
-        [Obsolete("Deprecated, the SIAG district weather is discontinued, the values are taken from the weather of the main municipality of the district. Use Weather/Municipality (https://tourism.api.opendatahub.com/v1/Weather/Municipality)")]
+        [Obsolete("Deprecated, the district weather is no longer provided by the data provider (SIAG). Temporary compatibility fix: the districts are created from the municipality weather of one municipality per district. Use Weather/Municipality (https://tourism.api.opendatahub.com/v1/Weather/Municipality)")]
         [ProducesResponseType(typeof(BezirksWeather), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
@@ -289,11 +293,15 @@ namespace OdhApiCore.Controllers
 
         /// <summary>
         /// GET District Weather LIVE SINGLE
+        /// DEPRECATED: the district weather is no longer provided by the data provider (SIAG).
+        /// For compatibility a temporary fix is online: the district weather is created from the municipality weather of one municipality per district
+        /// (1 Bozen, 2 Meran, 3 Schlanders, 4 Klausen, 5 Sterzing, 6 Bruneck, 7 Abtei/Badia).
+        /// Freeze, Thunderstorm and Part1-Part4 are not available and are set to 0. Please use Weather/Municipality.
         /// </summary>
         /// <param name="id">ID</param>
         /// <param name="language">Language</param>
         /// <returns>District Weather Object</returns>
-        [Obsolete("Deprecated, the SIAG district weather is discontinued, the values are taken from the weather of the main municipality of the district. Use Weather/Municipality (https://tourism.api.opendatahub.com/v1/Weather/Municipality)")]
+        [Obsolete("Deprecated, the district weather is no longer provided by the data provider (SIAG). Temporary compatibility fix: the districts are created from the municipality weather of one municipality per district. Use Weather/Municipality (https://tourism.api.opendatahub.com/v1/Weather/Municipality)")]
         [ProducesResponseType(typeof(BezirksWeather), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]

@@ -152,11 +152,15 @@ namespace SIAG
 
         #region District Weather
 
-        public record BezirkInfo(
-            int Id,
-            string WeatherMunicipalityIstatCode,
-            Dictionary<string, string> Name
-        );
+        public class BezirkInfo
+        {
+            public int Id { get; set; }
+
+            //ISTAT code of the municipality whose weather is used for the district
+            public string WeatherMunicipalityIstatCode { get; set; } = "";
+
+            public Dictionary<string, string> Name { get; set; } = new Dictionary<string, string>();
+        }
 
         //Checks if the passed district id is configured
         public static bool BezirkExists(string bezirksid, string xmldir) =>
@@ -271,16 +275,17 @@ namespace SIAG
                 .Root!.Elements("Bezirk")
                 .ToDictionary(
                     x => x.Attribute("ID")!.Value,
-                    x => new BezirkInfo(
-                        Convert.ToInt32(x.Attribute("ID")!.Value),
-                        x.Attribute("WeatherMunicipalityIstatCode")!.Value,
-                        new Dictionary<string, string>()
+                    x => new BezirkInfo()
+                    {
+                        Id = Convert.ToInt32(x.Attribute("ID")!.Value),
+                        WeatherMunicipalityIstatCode = x.Attribute("WeatherMunicipalityIstatCode")!.Value,
+                        Name = new Dictionary<string, string>()
                         {
                             { "de", x.Attribute("NameDe")!.Value },
                             { "it", x.Attribute("NameIt")!.Value },
                             { "en", x.Attribute("NameEn")!.Value },
-                        }
-                    )
+                        },
+                    }
                 );
 
         public static async Task<
