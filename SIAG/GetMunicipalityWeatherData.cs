@@ -108,7 +108,7 @@ namespace SIAG
 
         /// <summary>
         /// Fills the district weather with the municipality weather of the main municipality of the district.
-        /// Like the old SIAG district weather, the forecast starts tomorrow and contains 5 days.
+        /// Like the old SIAG district weather, the forecast starts today and contains up to 6 days (today + 5).
         /// There is no data for Freeze, Thunderstorm and Part1-4, they are set to 0
         /// </summary>
         public static WeatherDistrictLinked ParseDistrictWeather(
@@ -125,9 +125,9 @@ namespace SIAG
             DateTime Day(DateTime date) => ToSouthTyrolTime(date).Date;
 
             var forecasts = (municipality.symbols24?.data ?? Array.Empty<DatumString>())
-                .Where(x => !String.IsNullOrEmpty(x.value) && Day(x.date) > today)
+                .Where(x => !String.IsNullOrEmpty(x.value) && Day(x.date) >= today)
                 .OrderBy(x => x.date)
-                .Take(5)
+                .Take(6)
                 .Select(symbol =>
                 {
                     var day = Day(symbol.date);

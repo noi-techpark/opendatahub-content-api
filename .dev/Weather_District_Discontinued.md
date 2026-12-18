@@ -34,7 +34,8 @@ Status: SIAG confirmed on 2026-12-18 that the district weather is no longer upda
   (2025-12 to 2026-12): the chosen municipality differs on average 1-2 °C from the old district value.
   For 4 and 7 the municipality fitting best was chosen (St. Ulrich was 2.7 °C too warm on the minimum temperature).
   The old district values were typical values, not the extremes of the district.
-- Like before, the forecast starts tomorrow and contains up to 5 days (SIAG delivers 4-5 days after today, depending on the model run).
+- Like before, the forecast starts today and contains up to 6 days (today + 5). The old district bulletin (09:00) did the same;
+  the municipality weather delivers 5-6 days from today, depending on the model run.
 - `RainFrom` and `RainTo` both contain the 24h precipitation sum. `SymbolId` is derived from the weather code (a = 30, b = 31, ...).
 - No data for `Freeze`, `Thunderstorm` and `Part1`-`Part4`: they are set to 0.
 
