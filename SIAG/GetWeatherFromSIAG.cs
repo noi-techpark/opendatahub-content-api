@@ -22,6 +22,10 @@ namespace SIAG
 
         public const string serviceurlsiag =
             @"https://api-weather.services.siag.it/api/v2/bulletinHD";
+
+        //bulletinHD offers only the current bulletin, a single bulletin by id is only available here
+        public const string serviceurlsiagsingle =
+            @"https://api-weather.services.siag.it/api/v2/bulletin";
         public const string serviceurlbezirksiag =
             @"https://api-weather.services.siag.it/api/v2/district/";
 
@@ -62,7 +66,7 @@ namespace SIAG
 
                 if (!String.IsNullOrEmpty(weatherid))
                     requesturl =
-                        serviceurlsiag
+                        serviceurlsiagsingle
                         + "/"
                         + weatherid
                         + "?lang="

@@ -107,6 +107,7 @@ namespace OdhApiCore.Controllers
         [ProducesResponseType(typeof(Weather), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
         [HttpGet, Route("Weather/{id}", Name = "SingleWeather")]
         public async Task<IActionResult> GetWeatherSingle(
             string id,
@@ -118,6 +119,10 @@ namespace OdhApiCore.Controllers
         {
             try
             {
+                //SIAG bulletin ids are always numeric
+                if (id.Length == 0 || !id.All(char.IsAsciiDigit))
+                    return NotFound();
+
                 return await GetWeatherLive(
                     null,
                     null,
@@ -244,13 +249,19 @@ namespace OdhApiCore.Controllers
 
         /// <summary>
         /// GET District Weather LIVE
+        /// DEPRECATED: the district weather is no longer provided by the data provider (SIAG).
+        /// For compatibility a temporary fix is online: the district weather is created from the municipality weather of one municipality per district
+        /// (1 Bozen, 2 Meran, 3 Schlanders, 4 Klausen, 5 Sterzing, 6 Bruneck, 7 Abtei/Badia).
+        /// Freeze, Thunderstorm and Part1-Part4 are not available and are set to 0. Please use Weather/Municipality.
         /// </summary>
         /// <param name="language">Language</param>
         /// <param name="locfilter">Locfilter (possible values: filter by District 1 = Etschtal/Überetsch/Unterland, 2 = Burggrafenamt, 3 = Vinschgau, 4 = Eisacktal und Sarntal, 5 = Wipptal, 6 = Pustertal/Dolomiten, 7 = Ladinien-Dolomiten | filter nearest DistrictWeather to Region,TV,Municipality,Fraction reg + REGIONID = (Filter by Region), tvs + TOURISMVEREINID = (Filter by Tourismverein), mun + MUNICIPALITYID = (Filter by Municipality), fra + FRACTIONID = (Filter by Fraction))</param>
         /// <returns>Bezirks Weather Object</returns>
+        [Obsolete("Deprecated, the district weather is no longer provided by the data provider (SIAG). Temporary compatibility fix: the districts are created from the municipality weather of one municipality per district. Use Weather/Municipality (https://tourism.api.opendatahub.com/v1/Weather/Municipality)")]
         [ProducesResponseType(typeof(BezirksWeather), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(StatusCodes.Status502BadGateway)]
         [HttpGet, Route("Weather/District")]
         public async Task<IActionResult> GetDistrictWeather(
             uint? pagenumber = null,
@@ -276,22 +287,26 @@ namespace OdhApiCore.Controllers
             }
             catch (Exception ex)
             {
-                return StatusCode(
-                    StatusCodes.Status500InternalServerError,
-                    new { error = ex.Message }
-                );
+                return GetMunicipalityWeatherError(ex, cancellationToken);
             }
         }
 
         /// <summary>
         /// GET District Weather LIVE SINGLE
+        /// DEPRECATED: the district weather is no longer provided by the data provider (SIAG).
+        /// For compatibility a temporary fix is online: the district weather is created from the municipality weather of one municipality per district
+        /// (1 Bozen, 2 Meran, 3 Schlanders, 4 Klausen, 5 Sterzing, 6 Bruneck, 7 Abtei/Badia).
+        /// Freeze, Thunderstorm and Part1-Part4 are not available and are set to 0. Please use Weather/Municipality.
         /// </summary>
         /// <param name="id">ID</param>
         /// <param name="language">Language</param>
         /// <returns>District Weather Object</returns>
+        [Obsolete("Deprecated, the district weather is no longer provided by the data provider (SIAG). Temporary compatibility fix: the districts are created from the municipality weather of one municipality per district. Use Weather/Municipality (https://tourism.api.opendatahub.com/v1/Weather/Municipality)")]
         [ProducesResponseType(typeof(BezirksWeather), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status502BadGateway)]
         [HttpGet, Route("Weather/District/{id}", Name = "SingleWeatherDistrict")]
         public async Task<IActionResult> GetDistrictWeatherSingle(
             string id,
@@ -310,15 +325,13 @@ namespace OdhApiCore.Controllers
                     id,
                     source ?? "siag",
                     fields: fields ?? Array.Empty<string>(),
-                    cancellationToken
+                    cancellationToken,
+                    single: true
                 );
             }
             catch (Exception ex)
             {
-                return StatusCode(
-                    StatusCodes.Status500InternalServerError,
-                    new { error = ex.Message }
-                );
+                return GetMunicipalityWeatherError(ex, cancellationToken);
             }
         }
 
@@ -378,6 +391,7 @@ namespace OdhApiCore.Controllers
         [ProducesResponseType(typeof(IEnumerable<WeatherRealTime>), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
         [HttpGet, Route("Weather/Realtime/{id}", Name = "SingleWeatherRealtime")]
         public async Task<IActionResult> GetRealtimeWeatherSingle(
             string id,
@@ -472,6 +486,7 @@ namespace OdhApiCore.Controllers
         [ProducesResponseType(typeof(WeatherForecastLinked), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
         [HttpGet, Route("Weather/Forecast/{id}", Name = "SingleWeatherForecast")]
         public async Task<IActionResult> GetWeatherForecastSingle(
             string id,
@@ -500,6 +515,125 @@ namespace OdhApiCore.Controllers
                     StatusCodes.Status500InternalServerError,
                     new { error = ex.Message }
                 );
+            }
+        }
+
+        /// <summary>
+        /// GET Municipality Weather (SIAG "Gemeindewetter")
+        /// </summary>
+        /// <param name="pagenumber">Pagenumber</param>
+        /// <param name="pagesize">Elements per Page</param>
+        /// <param name="locfilter">Locfilter, separator ',' (possible values: reg + REGIONID = (Filter by Region), tvs + TOURISMVEREINID = (Filter by Tourismverein), mun + MUNICIPALITYID = (Filter by Municipality), fra + FRACTIONID = (Filter by Fraction))</param>
+        /// <param name="language">Language</param>
+        /// <param name="polygon">valid WKT (Well-known text representation of geometry) Format, Examples (POLYGON ((30 10, 40 40, 20 40, 10 20, 30 10))) / By Using the GeoShapes Api (v1/GeoShapes) and passing Country.Type.Id OR Country.Type.Name Example (it.municipality.3066) / Bounding Box Filter bbc: 'Bounding Box Contains', 'bbi': 'Bounding Box Intersects', followed by a List of Comma Separated Longitude Latitude Tuples, 'null' = disabled, (default:'null') <a href='https://github.com/noi-techpark/odh-docs/wiki/Geosorting-and-Locationfilter-usage#polygon-filter-functionality' target="_blank">Wiki geosort</a></param>
+        /// <returns>Collection of WeatherMunicipality Objects</returns>
+        [ProducesResponseType(typeof(IEnumerable<WeatherMunicipalityLinked>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(StatusCodes.Status502BadGateway)]
+        [HttpGet, Route("Weather/Municipality")]
+        public async Task<IActionResult> GetMunicipalityWeather(
+            uint? pagenumber = null,
+            PageSize pagesize = null!,
+            string? locfilter = null,
+            string? language = "en",
+            [ModelBinder(typeof(CommaSeparatedArrayBinder))] string[]? fields = null,
+            string? latitude = null,
+            string? longitude = null,
+            string? radius = null,
+            string? polygon = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            try
+            {
+                var geosearchresult = Helper.GeoSearchHelper.GetPGGeoSearchResult(
+                    latitude,
+                    longitude,
+                    radius
+                );
+                var polygonsearchresult = await Helper.GeoSearchHelper.GetPolygon(
+                    polygon,
+                    QueryFactory
+                );
+
+                var municipalities = await GetMunicipalitiesForWeather(
+                    null,
+                    locfilter,
+                    polygonsearchresult,
+                    geosearchresult
+                );
+
+                bool pagingrequested = PagingRequested(pagenumber, pagesize);
+                uint totalcount = (uint)municipalities.Count;
+                int take = pagesize?.Value ?? int.MaxValue;
+
+                //Apply paging before requesting the data, SIAG needs one request for each municipality
+                if (pagingrequested)
+                    municipalities = municipalities
+                        .Skip((int)Math.Min(((long)Math.Max(pagenumber ?? 1, 1) - 1) * take, int.MaxValue))
+                        .Take(take)
+                        .ToList();
+
+                var data = await GetMunicipalityWeatherFromSiag(
+                    municipalities,
+                    language ?? "en",
+                    fields ?? Array.Empty<string>(),
+                    cancellationToken
+                );
+
+                if (pagingrequested)
+                    return Ok(
+                        ResponseHelpers.GetResult(
+                            pagenumber ?? 1,
+                            PostgresSQLHelper.PGPagingHelper(totalcount, (uint)take),
+                            totalcount,
+                            null,
+                            data,
+                            Url
+                        )
+                    );
+
+                return Ok(data);
+            }
+            catch (Exception ex)
+            {
+                return GetMunicipalityWeatherError(ex, cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// GET Municipality Weather Single (SIAG "Gemeindewetter")
+        /// </summary>
+        /// <param name="id">ISTAT code of the Municipality (example 021008)</param>
+        /// <param name="language">Language</param>
+        /// <returns>WeatherMunicipality Object</returns>
+        [ProducesResponseType(typeof(WeatherMunicipalityLinked), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(StatusCodes.Status502BadGateway)]
+        [HttpGet, Route("Weather/Municipality/{id}", Name = "SingleWeatherMunicipality")]
+        public async Task<IActionResult> GetMunicipalityWeatherSingle(
+            string id,
+            string? language = "en",
+            [ModelBinder(typeof(CommaSeparatedArrayBinder))] string[]? fields = null,
+            CancellationToken cancellationToken = default
+        )
+        {
+            try
+            {
+                var data = await GetMunicipalityWeatherFromSiag(
+                    await GetMunicipalitiesForWeather(id, null, null, null),
+                    language ?? "en",
+                    fields ?? Array.Empty<string>(),
+                    cancellationToken
+                );
+
+                return data.Count > 0 ? Ok(data[0]) : NotFound();
+            }
+            catch (Exception ex)
+            {
+                return GetMunicipalityWeatherError(ex, cancellationToken);
             }
         }
 
@@ -762,6 +896,7 @@ namespace OdhApiCore.Controllers
         [ProducesResponseType(typeof(SnowReportBaseData), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
         [OdhCacheOutput(
             ClientTimeSpan = 0,
             ServerTimeSpan = 3600,
@@ -818,13 +953,33 @@ namespace OdhApiCore.Controllers
             if (String.IsNullOrEmpty(locfilter))
             {
                 //Get Weather General from Siag and Parse it to ODH Format
-                var weatherresponsetask = await SIAG.GetWeatherData.GetSiagWeatherData(
+                using var weatherresponse = await GetWeatherFromSIAG.RequestAsync(
                     language,
                     settings.SiagConfig.Username,
                     settings.SiagConfig.Password,
-                    extended,
                     source,
+                    extended,
                     id
+                );
+
+                if (!String.IsNullOrEmpty(id) && !weatherresponse.IsSuccessStatusCode)
+                {
+                    //SIAG responds with 500 (or 404) if the requested bulletin does not exist
+                    if (
+                        weatherresponse.StatusCode
+                        is System.Net.HttpStatusCode.NotFound
+                            or System.Net.HttpStatusCode.InternalServerError
+                    )
+                        return NotFound();
+
+                    return StatusCode(
+                        StatusCodes.Status502BadGateway,
+                        new { error = "SIAG weather service not available" }
+                    );
+                }
+
+                var weatherresponsetask = await weatherresponse.Content.ReadAsStringAsync(
+                    cancellationToken
                 );
                 weatherresult = await SIAG.GetWeatherData.ParseSiagWeatherDataToODHWeather(
                     language,
@@ -924,7 +1079,8 @@ namespace OdhApiCore.Controllers
             string? locfilter,
             string source,
             string[] fields,
-            CancellationToken cancellationToken
+            CancellationToken cancellationToken,
+            bool single = false
         )
         {
             string bezirksid = "";
@@ -971,23 +1127,53 @@ namespace OdhApiCore.Controllers
                 }
             }
 
-            var weatherresult = await GetWeatherData.GetCurrentBezirkWeatherAsync(
-                language,
-                bezirksid,
-                tvrid,
-                regid,
-                settings.XmlConfig.XmldirWeather,
-                settings.SiagConfig.Username,
-                settings.SiagConfig.Password,
-                true,
-                source
-            );
-            var weatherparsed = await GetWeatherData.ParseSiagBezirkWeatherDataToODHWeather(
-                weatherresult,
-                language,
-                true,
-                source
-            );
+            if (single)
+            {
+                //Without any resolved id all districts would be returned
+                if (
+                    String.IsNullOrEmpty(bezirksid)
+                    && String.IsNullOrEmpty(tvrid)
+                    && String.IsNullOrEmpty(regid)
+                )
+                    return NotFound();
+
+                if (
+                    !String.IsNullOrEmpty(bezirksid)
+                    && !GetWeatherData.BezirkExists(bezirksid, settings.XmlConfig.XmldirWeather)
+                )
+                    return NotFound();
+            }
+
+            //The SIAG district weather is no longer updated, the weather of the main municipality of each district is used
+            var districts = GetWeatherData.GetBezirkInfos(settings.XmlConfig.XmldirWeather);
+
+            var weatherresult = GetWeatherData
+                .GetBezirkIds(bezirksid, tvrid, regid, settings.XmlConfig.XmldirWeather)
+                .Where(districts.ContainsKey)
+                .Select(x => districts[x])
+                .ToList();
+
+            //Region / TV not assigned to any district
+            if (single && !weatherresult.Any())
+                return NotFound();
+
+            var bulletins = (
+                await GetMunicipalityWeatherData.GetBulletinsAsync(
+                    weatherresult.Select(x => x.WeatherMunicipalityIstatCode).Distinct(),
+                    cancellationToken
+                )
+            ).ToDictionary(x => x.municipality.code);
+
+            var weatherparsed = weatherresult
+                .Where(x => bulletins.ContainsKey(x.WeatherMunicipalityIstatCode))
+                .Select(x =>
+                    GetMunicipalityWeatherData.ParseDistrictWeather(
+                        language,
+                        x,
+                        bulletins[x.WeatherMunicipalityIstatCode],
+                        source
+                    )
+                );
 
             var data = new List<JsonRaw>();
 
@@ -1058,6 +1244,8 @@ namespace OdhApiCore.Controllers
             {
                 if (weatherresult.Where(x => x.id == id).Count() > 0)
                     data.Add(new JsonRaw(weatherresult.Where(x => x.id == id).FirstOrDefault()));
+                else
+                    return NotFound();
             }
             else
             {
@@ -1243,6 +1431,10 @@ namespace OdhApiCore.Controllers
                 }
             }
 
+            //Single Forecast requested but not found
+            if (id != null && data.Count == 0)
+                return NotFound();
+
             //var data = JsonRawUtils.ConvertObjectToJsonRaw(parsed);
 
             var dataTransformed = data.Select(raw =>
@@ -1276,6 +1468,166 @@ namespace OdhApiCore.Controllers
                 else
                     return Ok(dataTransformed);
             }
+        }
+
+        private async Task<List<MunicipalityIdIstatNumber>> GetMunicipalitiesForWeather(
+            string? istatcode,
+            string? locfilter,
+            GeoPolygonSearchResult? polygonsearchresult,
+            PGGeoSearchResult? geosearchresult
+        )
+        {
+            var locfilters = (locfilter ?? "").Split(
+                ',',
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+            );
+
+            List<string> GetIds(string prefix) =>
+                locfilters
+                    .Where(x => x.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    .Select(x => x.Substring(prefix.Length).ToUpper())
+                    .ToList();
+
+            var municipalityids = GetIds("mun");
+            var tvids = GetIds("tvs");
+            var regionids = GetIds("reg");
+            var districtids = GetIds("fra");
+
+            if (districtids.Count > 0)
+                municipalityids.AddRange(
+                    (
+                        await QueryFactory
+                            .Query()
+                            .SelectRaw("data#>>'\\{MunicipalityId\\}'")
+                            .From("districts")
+                            .WhereIn("id", districtids)
+                            .GetAsync<string>()
+                    ).Where(x => x != null)
+                );
+
+            var municipalities = await QueryFactory
+                .Query()
+                .SelectRaw("id, data#>>'\\{IstatNumber\\}' as \"istatnumber\"")
+                .From("municipalities")
+                .WhereRaw("data#>>'\\{IstatNumber\\}' <> ''")
+                .When(
+                    istatcode != null,
+                    x => x.WhereInJsonb(new List<string>() { istatcode! }, "IstatNumber")
+                )
+                .When(
+                    locfilters.Length > 0,
+                    x =>
+                        x.Where(q =>
+                            q.WhereIn("id", municipalityids)
+                                .When(
+                                    tvids.Count > 0,
+                                    y => y.OrWhereInJsonb(tvids, "TourismvereinId")
+                                )
+                                .When(
+                                    regionids.Count > 0,
+                                    y => y.OrWhereInJsonb(regionids, "RegionId")
+                                )
+                        )
+                )
+                .When(
+                    polygonsearchresult != null,
+                    x =>
+                        x.WhereRaw(
+                            PostgresSQLHelper.GetGeoWhereInPolygon_GeneratedColumns(
+                                polygonsearchresult!.wktstring,
+                                polygonsearchresult.polygon,
+                                polygonsearchresult.srid,
+                                polygonsearchresult.operation,
+                                polygonsearchresult.reduceprecision
+                            )
+                        )
+                )
+                .GeoSearchFilterAndOrderby_GeneratedColumns(geosearchresult)
+                .OrderByRaw("data#>>'\\{IstatNumber\\}'")
+                .OrderBy("id")
+                .GetAsync<MunicipalityIdIstatNumber>();
+
+            return municipalities.DistinctBy(x => x.istatnumber).ToList();
+        }
+
+        private async Task<List<JsonRaw?>> GetMunicipalityWeatherFromSiag(
+            List<MunicipalityIdIstatNumber> municipalities,
+            string language,
+            string[] fields,
+            CancellationToken cancellationToken
+        )
+        {
+            var municipalityids = municipalities.ToDictionary(x => x.istatnumber, x => x.id);
+
+            var bulletins = await GetMunicipalityWeatherData.GetBulletinsAsync(
+                municipalityids.Keys,
+                cancellationToken
+            );
+
+            return bulletins
+                .Select(bulletin =>
+                {
+                    var forecast = ParseWeather.ParseWeatherForecastFromJsonFile(
+                        language,
+                        bulletin.municipality,
+                        bulletin.info
+                    );
+                    FixWeatherForecastImageUrls(forecast);
+
+                    var weather = new WeatherMunicipalityLinked()
+                    {
+                        Id = forecast.MunicipalityIstatCode,
+                        Date = forecast.Date,
+                        FirstImport = forecast.FirstImport,
+                        LastChange = forecast.LastChange,
+                        Language = forecast.Language,
+                        LicenseInfo = forecast.LicenseInfo,
+                        Shortname = forecast.Shortname,
+                        MunicipalityIstatCode = forecast.MunicipalityIstatCode,
+                        MunicipalityName = forecast.MunicipalityName,
+                        ForeCastDaily = forecast.ForeCastDaily,
+                        Forecast3HoursInterval = forecast.Forecast3HoursInterval,
+                        LocationInfo = new LocationInfoLinked()
+                        {
+                            MunicipalityInfo = new MunicipalityInfoLinked()
+                            {
+                                Id = municipalityids[forecast.MunicipalityIstatCode],
+                                Name = new Dictionary<string, string>()
+                                {
+                                    { language, forecast.Shortname },
+                                },
+                            },
+                        },
+                    };
+                    weather._Meta = MetadataHelper.GetMetadataobject<WeatherForecastLinked>(weather);
+
+                    return new JsonRaw(weather).TransformRawData(
+                        language,
+                        fields,
+                        filteroutNullValues: false,
+                        urlGenerator: UrlGenerator,
+                        fieldstohide: null
+                    );
+                })
+                .ToList();
+        }
+
+        private IActionResult GetMunicipalityWeatherError(
+            Exception ex,
+            CancellationToken cancellationToken
+        )
+        {
+            //SIAG not reachable, timeout or error response
+            bool siagerror =
+                ex is System.Net.Http.HttpRequestException
+                || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested);
+
+            return StatusCode(
+                siagerror
+                    ? StatusCodes.Status502BadGateway
+                    : StatusCodes.Status500InternalServerError,
+                new { error = siagerror ? "SIAG weather service not available" : ex.Message }
+            );
         }
 
         private const string WeatherImgUrlOld = "https://daten.buergernetz.bz.it/services/weather/";
@@ -1720,7 +2072,7 @@ namespace OdhApiCore.Controllers
             var skiarearaw = await query.FirstOrDefaultAsync<JsonRaw>();
 
             if (skiarearaw == null)
-                throw new Exception("skiarea not found!");
+                return null;
 
             var skiarea = JsonConvert.DeserializeObject<SkiArea>(skiarearaw.Value);
 

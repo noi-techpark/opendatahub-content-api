@@ -64,6 +64,8 @@ Whole controllers or individual actions marked obsolete in code. All of the belo
 | `GET VenueTypes/{id}` | `VenueTypes/{id}` | "Use the Tags api (/v1/Tag/{id})" | `VenueApiController.cs:250` |
 | `GET ODHActivityPoiTypes` | `ODHActivityPoiTypes` | "Use the Tags api (validforentity=odhactivitypoi)" | `ODHActivityPoiController.cs:257` |
 | `GET ODHActivityPoiTypes/{*id}` | `ODHActivityPoiTypes/{id}` | "Use the Tags api (/v1/Tag/{id})" | `ODHActivityPoiController.cs:302` |
+| `GET Weather/District` | `Weather/District` | "District weather no longer provided by SIAG, temporary compatibility fix from municipality weather. Use Weather/Municipality" | `WeatherApiController.cs:256` |
+| `GET Weather/District/{id}` | `Weather/District/{id}` | same replacement | `WeatherApiController.cs:296` |
 | `POST STA/ImportVendingPoints` | `STA/ImportVendingPoints` | "Moved to ODHImporter" | `STAController.cs:127` |
 
 **Dead code, not active endpoints**: `GET PoiChanged` / `ActivityChanged` / `GastronomyChanged` in `CompatiblityApiController.cs` are fully commented out (not obsolete-marked, simply unreachable).

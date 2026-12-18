@@ -4,8 +4,9 @@ SPDX-FileCopyrightText: NOI Techpark <digital@noi.bz.it>
 
 SPDX-License-Identifier: CC0-1.0
 -->
+<!-- WeatherMunicipalityIstatCode: municipality whose SIAG municipality weather is used for the district (the SIAG district weather is discontinued) -->
 <BezirkWeather>
-  <Bezirk ID="1" Name="Etschtal/Überetsch/Unterland">
+  <Bezirk ID="1" Name="Etschtal/Überetsch/Unterland" NameDe="Bozen, Überetsch und Unterland" NameIt="Bolzano, Oltradige e Bassa Atesina" NameEn="Bolzano, Überetsch and Unterland" WeatherMunicipalityIstatCode="021008">
     <TVList>
       <!-- Bozen -->
       <TV ID="5228229451CA11D18F1400A02427D15E"></TV>
@@ -39,7 +40,7 @@ SPDX-License-Identifier: CC0-1.0
       <Region ID="D2633A1CC24E11D18F1B006097B8970B"></Region>      
     </RegionList>
   </Bezirk>
-  <Bezirk ID="2" Name="Burggrafenamt">
+  <Bezirk ID="2" Name="Burggrafenamt" NameDe="Burggrafenamt - Meran und Umgebung" NameIt="Burgraviato - Merano e dintorni" NameEn="Burggrafenamt - Meran and surroundings" WeatherMunicipalityIstatCode="021051">
     <TVList>
       <!-- Naturns -->
       <TV ID="522822C451CA11D18F1400A02427D15E"></TV>
@@ -75,7 +76,7 @@ SPDX-License-Identifier: CC0-1.0
       <Region ID="D2633A20C24E11D18F1B006097B8970B"></Region>     
     </RegionList>
   </Bezirk>
-  <Bezirk ID="3" Name="Vinschgau">
+  <Bezirk ID="3" Name="Vinschgau" NameDe="Vinschgau" NameIt="Val Venosta" NameEn="Vinschgau" WeatherMunicipalityIstatCode="021093">
     <TVList>
       <!-- Prad -->
       <TV ID="93FC0A599C214E4585C720C50FE34949"></TV>
@@ -98,7 +99,7 @@ SPDX-License-Identifier: CC0-1.0
       <Region ID="D2633A24C24E11D18F1B006097B8970B"></Region>
     </RegionList>
   </Bezirk>
-  <Bezirk ID="4" Name="Eisacktal und Sarntal">
+  <Bezirk ID="4" Name="Eisacktal und Sarntal" NameDe="Eisacktal und Sarntal" NameIt="Val d'Isarco e Val Sarentino" NameEn="Eisacktal and Sarntal" WeatherMunicipalityIstatCode="021022">
     <TVList>
       <!-- Lajen -->
       <TV ID="522822B251CA11D18F1400A02427D15E"></TV>
@@ -124,7 +125,7 @@ SPDX-License-Identifier: CC0-1.0
       <Region ID="D2633AAAA345F18F1A006096B4770A"></Region>
     </RegionList>
   </Bezirk>
-  <Bezirk ID="5" Name="Wipptal">
+  <Bezirk ID="5" Name="Wipptal" NameDe="Wipptal - Sterzing und Umgebung" NameIt="Alta Val d'Isarco - Vipiteno e dintorni" NameEn="Wipptal - Sterzing and surroundings" WeatherMunicipalityIstatCode="021115">
     <TVList>
       <!-- STerzing -->
       <TV ID="522822FF51CA11D18F1400A02427D15E"></TV>
@@ -136,7 +137,7 @@ SPDX-License-Identifier: CC0-1.0
     <RegionList>      
     </RegionList>
   </Bezirk>
-  <Bezirk ID="6" Name="Pustertal/Dolomiten">
+  <Bezirk ID="6" Name="Pustertal/Dolomiten" NameDe="Pustertal" NameIt="Val Pusteria" NameEn="Pustertal" WeatherMunicipalityIstatCode="021013">
     <TVList>
       <!-- Gitschberg Jochtal ? -->
       <TV ID="522822D751CA11D18F1400A02427D15E"></TV>
@@ -168,7 +169,7 @@ SPDX-License-Identifier: CC0-1.0
       <Region ID="D2633A1FC24E11D18F1B006097B8970B"></Region>      
     </RegionList>
   </Bezirk>
-  <Bezirk ID="7" Name="Ladinien-Dolomiten">
+  <Bezirk ID="7" Name="Ladinien-Dolomiten" NameDe="Ladinien - Dolomiten" NameIt="Ladinia - Dolomiti" NameEn="Ladinia - Dolomites" WeatherMunicipalityIstatCode="021006">
     <TVList>
       <!-- Wolkenstein -->
       <TV ID="522822E651CA11D18F1400A02427D15E"></TV>
