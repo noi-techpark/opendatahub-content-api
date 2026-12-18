@@ -152,6 +152,12 @@ namespace SIAG
 
         #region District Weather
 
+        public record BezirkInfo(
+            int Id,
+            string WeatherMunicipalityIstatCode,
+            Dictionary<string, string> Name
+        );
+
         //Checks if the passed district id is configured
         public static bool BezirkExists(string bezirksid, string xmldir) =>
             XDocument
@@ -169,6 +175,42 @@ namespace SIAG
             string siagpswd,
             bool json,
             string source
+        )
+        {
+            var currentbezirksidlist = GetBezirkIds(bezirksid, tvrid, regid, xmldir);
+
+            var bezirksweatherlist = new List<string>();
+
+            if (currentbezirksidlist.Count > 0)
+            {
+                foreach (var currentbezirksid in currentbezirksidlist)
+                {
+                    HttpResponseMessage weatherresponse =
+                        await GetWeatherFromSIAG.RequestBezirksWeatherAsync(
+                            lang,
+                            currentbezirksid,
+                            siaguser,
+                            siagpswd,
+                            source,
+                            json
+                        );
+
+                    //Content auslesen und XDocument Parsen
+                    var weatherresponsestr = await weatherresponse.Content.ReadAsStringAsync();
+
+                    bezirksweatherlist.Add(weatherresponsestr);
+                }
+            }
+
+            return bezirksweatherlist;
+        }
+
+        //District ids by district id list (separator ','), TV or Region, all districts if nothing is passed
+        public static List<string> GetBezirkIds(
+            string? bezirksid,
+            string? tvrid,
+            string? regid,
+            string xmldir
         )
         {
             var currentbezirksidlist = new List<string>();
@@ -219,31 +261,27 @@ namespace SIAG
                 ).ToList();
             }
 
-            var bezirksweatherlist = new List<string>();
-
-            if (currentbezirksidlist.Count > 0)
-            {
-                foreach (var currentbezirksid in currentbezirksidlist)
-                {
-                    HttpResponseMessage weatherresponse =
-                        await GetWeatherFromSIAG.RequestBezirksWeatherAsync(
-                            lang,
-                            currentbezirksid,
-                            siaguser,
-                            siagpswd,
-                            source,
-                            json
-                        );
-
-                    //Content auslesen und XDocument Parsen
-                    var weatherresponsestr = await weatherresponse.Content.ReadAsStringAsync();
-
-                    bezirksweatherlist.Add(weatherresponsestr);
-                }
-            }
-
-            return bezirksweatherlist;
+            return currentbezirksidlist;
         }
+
+        //District infos (names, municipality used for the weather) by district id
+        public static Dictionary<string, BezirkInfo> GetBezirkInfos(string xmldir) =>
+            XDocument
+                .Load(xmldir + "BezirkWeather.xml")
+                .Root!.Elements("Bezirk")
+                .ToDictionary(
+                    x => x.Attribute("ID")!.Value,
+                    x => new BezirkInfo(
+                        Convert.ToInt32(x.Attribute("ID")!.Value),
+                        x.Attribute("WeatherMunicipalityIstatCode")!.Value,
+                        new Dictionary<string, string>()
+                        {
+                            { "de", x.Attribute("NameDe")!.Value },
+                            { "it", x.Attribute("NameIt")!.Value },
+                            { "en", x.Attribute("NameEn")!.Value },
+                        }
+                    )
+                );
 
         public static async Task<
             IEnumerable<WeatherDistrictLinked?>

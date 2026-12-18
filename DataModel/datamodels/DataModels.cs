@@ -1830,7 +1830,11 @@ namespace DataModel
 
         public IEnumerable<WeatherForecast> WeatherForecast { get; set; }
 
+        //Filled until 2026-12, SIAG discontinued the district weather, replaced by WeatherMunicipality
         public IDictionary<string, IEnumerable<BezirksWeather>> WeatherDistrict { get; set; }
+
+        //SIAG municipality weather ("Gemeindewetter"), Id is the ISTAT code of the municipality
+        public IEnumerable<WeatherForecast>? WeatherMunicipality { get; set; }
 
         public LicenseInfo? LicenseInfo { get; set; }
 

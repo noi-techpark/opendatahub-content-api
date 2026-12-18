@@ -253,9 +253,11 @@ namespace OdhApiCore.Controllers
         /// <param name="language">Language</param>
         /// <param name="locfilter">Locfilter (possible values: filter by District 1 = Etschtal/Überetsch/Unterland, 2 = Burggrafenamt, 3 = Vinschgau, 4 = Eisacktal und Sarntal, 5 = Wipptal, 6 = Pustertal/Dolomiten, 7 = Ladinien-Dolomiten | filter nearest DistrictWeather to Region,TV,Municipality,Fraction reg + REGIONID = (Filter by Region), tvs + TOURISMVEREINID = (Filter by Tourismverein), mun + MUNICIPALITYID = (Filter by Municipality), fra + FRACTIONID = (Filter by Fraction))</param>
         /// <returns>Bezirks Weather Object</returns>
+        [Obsolete("Deprecated, the SIAG district weather is discontinued, the values are taken from the weather of the main municipality of the district. Use Weather/Municipality (https://tourism.api.opendatahub.com/v1/Weather/Municipality)")]
         [ProducesResponseType(typeof(BezirksWeather), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(StatusCodes.Status502BadGateway)]
         [HttpGet, Route("Weather/District")]
         public async Task<IActionResult> GetDistrictWeather(
             uint? pagenumber = null,
@@ -281,10 +283,7 @@ namespace OdhApiCore.Controllers
             }
             catch (Exception ex)
             {
-                return StatusCode(
-                    StatusCodes.Status500InternalServerError,
-                    new { error = ex.Message }
-                );
+                return GetMunicipalityWeatherError(ex, cancellationToken);
             }
         }
 
@@ -294,10 +293,12 @@ namespace OdhApiCore.Controllers
         /// <param name="id">ID</param>
         /// <param name="language">Language</param>
         /// <returns>District Weather Object</returns>
+        [Obsolete("Deprecated, the SIAG district weather is discontinued, the values are taken from the weather of the main municipality of the district. Use Weather/Municipality (https://tourism.api.opendatahub.com/v1/Weather/Municipality)")]
         [ProducesResponseType(typeof(BezirksWeather), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status502BadGateway)]
         [HttpGet, Route("Weather/District/{id}", Name = "SingleWeatherDistrict")]
         public async Task<IActionResult> GetDistrictWeatherSingle(
             string id,
@@ -322,10 +323,7 @@ namespace OdhApiCore.Controllers
             }
             catch (Exception ex)
             {
-                return StatusCode(
-                    StatusCodes.Status500InternalServerError,
-                    new { error = ex.Message }
-                );
+                return GetMunicipalityWeatherError(ex, cancellationToken);
             }
         }
 
@@ -1138,28 +1136,36 @@ namespace OdhApiCore.Controllers
                     return NotFound();
             }
 
-            var weatherresult = await GetWeatherData.GetCurrentBezirkWeatherAsync(
-                language,
-                bezirksid,
-                tvrid,
-                regid,
-                settings.XmlConfig.XmldirWeather,
-                settings.SiagConfig.Username,
-                settings.SiagConfig.Password,
-                true,
-                source
-            );
+            //The SIAG district weather is no longer updated, the weather of the main municipality of each district is used
+            var districts = GetWeatherData.GetBezirkInfos(settings.XmlConfig.XmldirWeather);
+
+            var weatherresult = GetWeatherData
+                .GetBezirkIds(bezirksid, tvrid, regid, settings.XmlConfig.XmldirWeather)
+                .Where(districts.ContainsKey)
+                .Select(x => districts[x])
+                .ToList();
 
             //Region / TV not assigned to any district
             if (single && !weatherresult.Any())
                 return NotFound();
 
-            var weatherparsed = await GetWeatherData.ParseSiagBezirkWeatherDataToODHWeather(
-                weatherresult,
-                language,
-                true,
-                source
-            );
+            var bulletins = (
+                await GetMunicipalityWeatherData.GetBulletinsAsync(
+                    weatherresult.Select(x => x.WeatherMunicipalityIstatCode).Distinct(),
+                    cancellationToken
+                )
+            ).ToDictionary(x => x.municipality.code);
+
+            var weatherparsed = weatherresult
+                .Where(x => bulletins.ContainsKey(x.WeatherMunicipalityIstatCode))
+                .Select(x =>
+                    GetMunicipalityWeatherData.ParseDistrictWeather(
+                        language,
+                        x,
+                        bulletins[x.WeatherMunicipalityIstatCode],
+                        source
+                    )
+                );
 
             var data = new List<JsonRaw>();
 

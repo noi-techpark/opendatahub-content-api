@@ -68,9 +68,7 @@ namespace OdhApiImporter.Helpers
             string? weatherresponsetaskit = "";
             string? weatherresponsetasken = "";
 
-            var weatherdistrictde = default(IEnumerable<string>);
-            var weatherdistrictit = default(IEnumerable<string>);
-            var weatherdistricten = default(IEnumerable<string>);
+            IReadOnlyCollection<SiagMunicipalityBulletin>? municipalityweather = null;
 
             SiagWeatherForecastModel siagweatherforecast = default(SiagWeatherForecastModel);
 
@@ -128,48 +126,9 @@ namespace OdhApiImporter.Helpers
                     source
                 );
 
-                //if id is empty retrieve also DistrictWeather and WeatherForecast
-                weatherdistrictde = await GetWeatherData.GetCurrentBezirkWeatherAsync(
-                    "de",
-                    "1,2,3,4,5,6,7",
-                    null,
-                    null,
-                    null,
-                    settings.SiagConfig.Username,
-                    settings.SiagConfig.Password,
-                    true,
-                    source
-                );
-
-                //Avoid HTTP 429 Error
-                Thread.Sleep(1000);
-
-                weatherdistrictit = await GetWeatherData.GetCurrentBezirkWeatherAsync(
-                    "it",
-                    "1,2,3,4,5,6,7",
-                    null,
-                    null,
-                    null,
-                    settings.SiagConfig.Username,
-                    settings.SiagConfig.Password,
-                    true,
-                    source
-                );
-
-                //Avoid HTTP 429 Error
-                Thread.Sleep(1000);
-
-                weatherdistricten = await GetWeatherData.GetCurrentBezirkWeatherAsync(
-                    "en",
-                    "1,2,3,4,5,6,7",
-                    null,
-                    null,
-                    null,
-                    settings.SiagConfig.Username,
-                    settings.SiagConfig.Password,
-                    true,
-                    source
-                );
+                //if id is empty retrieve also the Municipality Weather and WeatherForecast
+                //(the District Weather is discontinued by SIAG, it is replaced by the Municipality Weather)
+                municipalityweather = await GetMunicipalityWeather(cancellationToken);
 
                 siagweatherforecast = await SaveAndGetWeatherForecastFromS3();
             }
@@ -181,15 +140,6 @@ namespace OdhApiImporter.Helpers
             )
             {
                 //Save all Responses to rawdata table
-                bool saveadditionalweather = false;
-
-                if (
-                    weatherdistrictde != null
-                    && weatherdistrictit != null
-                    && weatherdistricten != null
-                    && siagweatherforecast != null
-                )
-                    saveadditionalweather = true;
 
                 //Weather
                 var siagweatherde = JsonConvert.DeserializeObject<SIAG.WeatherModel.SiagWeather>(
@@ -201,19 +151,6 @@ namespace OdhApiImporter.Helpers
                 var siagweatheren = JsonConvert.DeserializeObject<SIAG.WeatherModel.SiagWeather>(
                     weatherresponsetasken
                 );
-
-                var siagweatherdistrictde =
-                    JsonConvert.DeserializeObject<SIAG.WeatherModel.SiagWeatherDistrict>(
-                        weatherresponsetaskde
-                    );
-                var siagweatherdistrictit =
-                    JsonConvert.DeserializeObject<SIAG.WeatherModel.SiagWeatherDistrict>(
-                        weatherresponsetaskit
-                    );
-                var siagweatherdistricten =
-                    JsonConvert.DeserializeObject<SIAG.WeatherModel.SiagWeatherDistrict>(
-                        weatherresponsetasken
-                    );
 
                 RawDataStore rawData = new RawDataStore();
                 rawData.importdate = DateTime.Now;
@@ -228,15 +165,8 @@ namespace OdhApiImporter.Helpers
                         de = siagweatherde,
                         it = siagweatherit,
                         en = siagweatheren,
-                        WeatherDistrict = saveadditionalweather
-                            ? new
-                            {
-                                de = siagweatherdistrictde,
-                                it = siagweatherdistrictit,
-                                en = siagweatherdistricten,
-                            }
-                            : null,
-                        WeatherForecast = saveadditionalweather
+                        WeatherMunicipality = municipalityweather,
+                        WeatherForecast = siagweatherforecast != null
                             ? new { siagweatherforecast }
                             : null,
                     }
@@ -282,44 +212,19 @@ namespace OdhApiImporter.Helpers
                     )
                 );
 
-                if (saveadditionalweather)
-                {
-                    //WeatherDistrict
-                    myweatherhistory.WeatherDistrict.Add(
-                        "de",
-                        await SIAG.GetWeatherData.ParseSiagBezirkWeatherDataToODHWeather(
-                            weatherdistrictde,
-                            "de",
-                            true,
-                            source
-                        )
-                    );
-                    myweatherhistory.WeatherDistrict.Add(
-                        "it",
-                        await SIAG.GetWeatherData.ParseSiagBezirkWeatherDataToODHWeather(
-                            weatherdistrictit,
-                            "it",
-                            true,
-                            source
-                        )
-                    );
-                    myweatherhistory.WeatherDistrict.Add(
-                        "en",
-                        await SIAG.GetWeatherData.ParseSiagBezirkWeatherDataToODHWeather(
-                            weatherdistricten,
-                            "en",
-                            true,
-                            source
-                        )
-                    );
-
-                    //WeatherForecast
+                //WeatherForecast
+                if (siagweatherforecast != null)
                     myweatherhistory.WeatherForecast = await GetWeatherData.GetWeatherForeCastAsync(
                         "de",
                         null,
                         siagweatherforecast
                     );
-                }
+
+                //WeatherMunicipality
+                if (municipalityweather != null)
+                    myweatherhistory.WeatherMunicipality = municipalityweather
+                        .Select(x => GetMunicipalityWeatherData.ParseMunicipalityWeather("de", x))
+                        .ToList();
 
                 myweatherhistory.LicenseInfo = Helper.LicenseHelper.GetLicenseforWeather(source);
                 myweatherhistory.FirstImport = DateTime.Now;
@@ -353,6 +258,42 @@ namespace OdhApiImporter.Helpers
             }
             else
                 throw new Exception("No weatherdata received from source!");
+        }
+
+        //Municipality Weather of all municipalities with ISTAT code, null if SIAG could not be reached
+        private async Task<IReadOnlyCollection<SiagMunicipalityBulletin>?> GetMunicipalityWeather(
+            CancellationToken cancellationToken
+        )
+        {
+            try
+            {
+                var istatcodes = await QueryFactory
+                    .Query("municipalities")
+                    .SelectRaw("distinct data#>>'\\{IstatNumber\\}'")
+                    .WhereRaw("data#>>'\\{IstatNumber\\}' <> ''")
+                    .GetAsync<string>();
+
+                return await GetMunicipalityWeatherData.GetBulletinsAsync(
+                    istatcodes.OrderBy(x => x),
+                    cancellationToken
+                );
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                WriteLog.LogToConsole(
+                    "",
+                    "dataimport",
+                    "municipality.weather",
+                    new ImportLog()
+                    {
+                        sourceid = "",
+                        sourceinterface = "siag.weather",
+                        success = false,
+                        error = "Could not fetch Municipality Weather: " + ex.Message,
+                    }
+                );
+                return null;
+            }
         }
 
         private async Task<SiagWeatherForecastModel> SaveAndGetWeatherForecastFromS3()
